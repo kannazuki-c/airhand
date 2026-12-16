@@ -184,6 +184,7 @@ export default {
   "privacySettings.isolateHint": "切换到虚拟显示器，本机显示器无信号。能隐藏锁屏和 UAC 提示，但窗口位置可能变化。",
   "privacySettings.noDriver": "隔离需要为所有用户安装 Airhand 和虚拟显示器驱动。未安装驱动也可以选隐私屏保。",
   "privacySettings.saverHint": "遮住本机桌面，不改变分辨率、刷新率或显示器布局。鼠标指针、锁屏、UAC 和部分置顶窗口仍可能可见。图片只保存在本机，供所有使用此安装的用户共用。",
+  "privacySettings.cover": "遮挡画面",
   "privacySettings.black": "纯黑背景",
   "privacySettings.custom": "自定义图片",
   "privacySettings.choose": "选择图片…",

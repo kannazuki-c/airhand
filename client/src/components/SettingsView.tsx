@@ -601,84 +601,92 @@ function PrivacyRows({ value, vdd }: { value: NonNullable<HostState["privacySett
       setReading(false);
     }
   };
+  const status = busy ? t("privacySettings.saving") : message ? t(message) : null;
+  // 和设置页其他地方一样：每项一行，左边标题和说明，右边控件。单选用分段按钮，开关用 ToggleRow。
   return (
-    <div className="row stack" aria-busy={busy}>
+    <>
       {value.policy != null && (
-        <fieldset className="privacy-options" aria-describedby={`${id}-policy-hint`}>
-          <legend className="row-title">{t("privacy.toggle")}</legend>
-          <div className="row-desc" id={`${id}-policy-hint`}>{t("privacySettings.policyHint")}</div>
-          <div className="row-control privacy-choices">
-            {(["disabled", "manual", "automatic"] as const).map((policy) => (
-              <label key={policy} htmlFor={`${id}-${policy}`}>
-                <input
-                  id={`${id}-${policy}`} type="radio" name="privacy_policy" value={policy}
-                  checked={value.policy === policy} aria-disabled={busy}
-                  onChange={() => { if (!busy) save({ policy }); }}
-                />
-                {t(`privacySettings.${policy}`)}
-              </label>
-            ))}
+        // 三个选项比较长，放在说明下面，免得把说明挤成窄条
+        <div className="row stack" aria-busy={busy}>
+          <div className="row-text">
+            <div className="row-title" id={`${id}-policy`}>{t("privacy.toggle")}</div>
+            <div className="row-desc">{t("privacySettings.policyHint")}</div>
+            {value.policy === "automatic" && <div className="row-desc">{t("privacySettings.automaticHint")}</div>}
+            <div className="row-desc privacy-status" role="status">{status}</div>
           </div>
-          {value.policy === "automatic" && <div className="row-desc">{t("privacySettings.automaticHint")}</div>}
-        </fieldset>
+          <div className="row-control">
+            <div className="segmented" role="group" aria-labelledby={`${id}-policy`}>
+              {(["disabled", "manual", "automatic"] as const).map((policy) => (
+                <button type="button" key={policy} className={value.policy === policy ? "active" : ""}
+                  aria-pressed={value.policy === policy} disabled={busy}
+                  onClick={() => { if (value.policy !== policy) save({ policy }); }}>
+                  {t(`privacySettings.${policy}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
       {showMethod && (
-        <fieldset className="privacy-options" aria-describedby={`${id}-hint`}>
-          <legend className="row-title">{t("privacySettings.title")}</legend>
-          <div className="row-desc" id={`${id}-hint`}>
-            {t(value.saver ? "privacySettings.saverHint" : vdd ? "privacySettings.isolateHint" : "privacySettings.noDriver")}
+        <div className="row">
+          <div className="row-text">
+            <div className="row-title" id={`${id}-method`}>{t("privacySettings.title")}</div>
+            <div className="row-desc">
+              {t(value.saver ? "privacySettings.saverHint" : vdd ? "privacySettings.isolateHint" : "privacySettings.noDriver")}
+            </div>
+            <div className="row-desc">{t("privacySettings.next")}</div>
+            {value.policy == null && <div className="row-desc privacy-status" role="status">{status}</div>}
           </div>
-          <div className="row-control privacy-choices">
-            {[true, false].map((saver) => (
-              <label key={String(saver)} htmlFor={`${id}-${saver}`}>
-                <input
-                  id={`${id}-${saver}`} type="radio" name="privacy_saver" checked={value.saver === saver}
-                  aria-disabled={busy} onChange={() => { if (!busy) save({ saver }); }}
-                />
-                {t(saver ? "privacySettings.saver" : "privacySettings.isolate")}
-              </label>
-            ))}
+          <div className="row-control">
+            <div className="segmented" role="group" aria-labelledby={`${id}-method`}>
+              {[true, false].map((saver) => (
+                <button type="button" key={String(saver)} className={value.saver === saver ? "active" : ""}
+                  aria-pressed={value.saver === saver} disabled={busy}
+                  onClick={() => { if (value.saver !== saver) save({ saver }); }}>
+                  {t(saver ? "privacySettings.saver" : "privacySettings.isolate")}
+                </button>
+              ))}
+            </div>
           </div>
-        </fieldset>
+        </div>
       )}
       {showMethod && value.saver && value.saverUsb != null && (
-        <div className="privacy-choices">
-          <label htmlFor={`${id}-saver-usb`}>
-            <input
-              id={`${id}-saver-usb`} type="checkbox" name="privacy_saver_usb"
-              checked={value.saverUsb} aria-describedby={`${id}-usb-hint`} aria-disabled={busy}
-              onChange={(e) => { if (!busy) save({ saverUsb: e.target.checked }); }}
-            />
-            {t("privacySettings.saverUsb")}
-          </label>
-          <div className="row-desc" id={`${id}-usb-hint`}>{t("privacySettings.saverUsbHint")}</div>
-        </div>
+        <ToggleRow
+          title={t("privacySettings.saverUsb")}
+          desc={t("privacySettings.saverUsbHint")}
+          checked={value.saverUsb}
+          disabled={busy}
+          waitForHost
+          onChange={(on) => save({ saverUsb: on })}
+        />
       )}
       {showMethod && value.saver && (
-        <div className="row-control privacy-choices">
-          <span className="row-desc">{t(value.image ? "privacySettings.custom" : "privacySettings.black")}</span>
-          <input
-            ref={picker} hidden type="file" accept="image/png,image/jpeg,image/webp"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) void choose(file);
-            }}
-          />
-          <button type="button" className="ghost-btn small" disabled={busy} onClick={() => picker.current?.click()}>
-            {t("privacySettings.choose")}
-          </button>
-          {value.image && (
-            <button type="button" className="ghost-btn small" disabled={busy} onClick={() => save({ image: null })}>
-              {t("privacySettings.clear")}
+        <div className="row">
+          <div className="row-text">
+            <div className="row-title">{t("privacySettings.cover")}</div>
+            <div className="row-desc">{t(value.image ? "privacySettings.custom" : "privacySettings.black")}</div>
+          </div>
+          <div className="row-control">
+            <input
+              ref={picker} hidden type="file" accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void choose(file);
+              }}
+            />
+            {value.image && (
+              <button type="button" className="ghost-btn small" disabled={busy} onClick={() => save({ image: null })}>
+                {t("privacySettings.clear")}
+              </button>
+            )}
+            <button type="button" className="ghost-btn small" disabled={busy} onClick={() => picker.current?.click()}>
+              {t("privacySettings.choose")}
             </button>
-          )}
+          </div>
         </div>
       )}
-      <div className="row-desc" role="status">
-        {busy ? t("privacySettings.saving") : message ? t(message) : showMethod && t("privacySettings.next")}
-      </div>
-    </div>
+    </>
   );
 }
 

@@ -1742,32 +1742,9 @@ label.row-title {
   align-items: center;
   gap: 8px;
 }
-.privacy-options {
-  margin: 0;
-  border: 0;
-  padding: 0;
-  min-inline-size: 0;
-}
-.privacy-options legend {
-  padding: 0;
-}
-.privacy-options .privacy-choices {
-  margin-block-start: 8px;
-}
-.privacy-choices {
-  flex-wrap: wrap;
-  column-gap: 14px;
-}
-.privacy-choices label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.privacy-choices input[type="radio"] {
-  margin: 0;
+/* 防窥设置的保存状态（PrivacyRows）：没有内容时不占位置 */
+.privacy-status:empty {
+  display: none;
 }
 .route-options {
   margin: 0;

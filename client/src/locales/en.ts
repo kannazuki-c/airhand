@@ -178,6 +178,7 @@ const en: Record<MsgKey, Msg> = {
   "privacySettings.isolateHint": "Switches to a virtual display. Local monitors lose signal, hiding the lock screen and UAC prompts. Windows may move.",
   "privacySettings.noDriver": "Isolation requires Airhand and the virtual display driver installed for all users. The privacy screen works without the driver.",
   "privacySettings.saverHint": "Covers the desktop without changing resolution, refresh rate or monitor layout. The pointer, lock screen, UAC prompts and some topmost windows may still be visible. Images stay on this computer and are shared by all users of this installation.",
+  "privacySettings.cover": "Cover image",
   "privacySettings.black": "Black background",
   "privacySettings.custom": "Custom image",
   "privacySettings.choose": "Choose image…",
