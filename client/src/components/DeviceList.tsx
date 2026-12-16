@@ -123,14 +123,20 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }
   const status = session
     ? session.state === "live" ? t("devices.open") : sessionStateText(session)
     : relativeTime(device.lastUsed, Date.now(), getLang() === "zh" ? "zh-CN" : "en");
-  const quality = !session && device.quality && (preset ? presetName(preset) : t("connect.customQuality"));
-  const detail = [device.name !== title && device.name, device.os, fmtCode(device.code), status, quality].filter(Boolean).join(" · ");
+  const quality = device.quality && (preset ? presetName(preset) : t("connect.customQuality"));
+  // 悬停提示：每项一行、带标签；行上只放名字和时间（或会话状态），其余的在这里看
+  const detail = [
+    action,
+    device.name !== title && t("devices.tip.name") + device.name,
+    device.os && t("devices.tip.os") + device.os,
+    t("devices.tip.code") + fmtCode(device.code),
+    status && t(session ? "devices.tip.status" : "devices.tip.lastUsed") + status,
+    quality && t("devices.tip.quality") + quality,
+  ].filter(Boolean).join("\n");
   const meta = (
     <span className="device-sub">
       {session && <span className={`dot ${session.state}`} />}
-      <span>{fmtCode(device.code)}</span>
-      {status && <span className="ellipsis">· {status}</span>}
-      {quality && <span className="ellipsis">· {quality}</span>}
+      {status && <span className="ellipsis">{status}</span>}
     </span>
   );
   return (
@@ -155,9 +161,9 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }
         </div>
       ) : (
         <>
-          <button className="device-open" title={action ? `${action} · ${detail}` : detail}
+          <button className="device-open" title={detail}
             disabled={disabled && !session} onClick={onOpen}>
-            <span className="avatar" title={device.os || undefined}>
+            <span className="avatar">
               <OsIcon os={device.os} size={19} />
               {mode !== "desktop" && <span className="avatar-badge"><Icon size={11} /></span>}
             </span>

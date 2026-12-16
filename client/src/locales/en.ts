@@ -355,6 +355,12 @@ const en: Record<MsgKey, Msg> = {
   "devices.removed": "Removed {name}",
   "devices.undo": "Undo",
   "devices.open": "Open",
+  "devices.tip.name": "Device name: ",
+  "devices.tip.os": "System: ",
+  "devices.tip.code": "Control code: ",
+  "devices.tip.lastUsed": "Last connected: ",
+  "devices.tip.status": "Status: ",
+  "devices.tip.quality": "Quality: ",
   "devices.known": "{name}",
   "devices.terminal": "Open a terminal (no screen)",
 

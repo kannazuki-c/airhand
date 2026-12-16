@@ -363,6 +363,12 @@ export default {
   "devices.removed": "已移除 {name}",
   "devices.undo": "撤销",
   "devices.open": "已打开",
+  "devices.tip.name": "设备名：",
+  "devices.tip.os": "系统：",
+  "devices.tip.code": "控制码：",
+  "devices.tip.lastUsed": "最后连接：",
+  "devices.tip.status": "状态：",
+  "devices.tip.quality": "画质：",
   "devices.known": "{name}",
   "devices.terminal": "打开终端（不传画面）",
 
