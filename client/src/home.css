@@ -293,7 +293,10 @@
 .server-note { margin-top: -10px; gap: 4px 12px; }
 .server-note span { flex: 1 1 160px; }
 .server-note button { color: var(--primary); min-height: 26px; }
-.terminal-explainer { min-height: 100px; padding: 15px; background: var(--accent-soft); border-radius: 14px; }
+/* 远程终端的说明：照样占住"画质"那块的高度，切换模式时下面的按钮不跳；
+   但不画色块，只是一行和其他说明一样的灰色小字，放在顶部 */
+.terminal-explainer { min-height: 100px; align-items: flex-start; padding-top: 2px; font-size: .88rem; color: var(--text-3); }
+.terminal-explainer svg { color: var(--text-3); margin-top: 3px; }
 
 /* 本机 */
 .host-card .card-head { align-items: flex-start; flex-wrap: nowrap; }
