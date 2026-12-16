@@ -6,7 +6,7 @@
 // * 服务器：连接状态、地址和证书指纹（桌面版可以改）；
 // * 更新（桌面版，有更新源的构建才有）；
 // * 关于：版本、配置文件、快捷键、卸载（macOS）、退出 Airhand。
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, toProblem, type HostState, type PrivacyChange, type Problem, type Relay, type ServerConfig, type UpdateChannel, type UpdateStatus } from "../lib/api";
 import { hostAction } from "../lib/actions";
 import { setLang, t, useLang, useT, type Lang, type MsgKey } from "../lib/i18n";
@@ -14,7 +14,7 @@ import { problemText, updateProblemText } from "../lib/messages";
 import { OS } from "../lib/platform";
 import { normalizeFingerprint, validServer } from "../lib/server-config";
 import { serverStatus, store, useStore, type SettingsSection } from "../lib/store";
-import { THEMES, setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "../lib/theme";
+import { ACCENTS, THEMES, setAccentPref, setThemePref, useAccentPref, useResolvedTheme, useThemePref, type AccentPref, type ThemePref } from "../lib/theme";
 import {
   IconArrowLeft,
   IconCheck,
@@ -226,6 +226,9 @@ function GeneralPage() {
         <div className="row stack">
           <ThemePicker />
         </div>
+        <Row title={t("accent.title")} desc={t("accent.desc")}>
+          <AccentPicker />
+        </Row>
         <Row title={t("toolbar.position")} desc={t("toolbar.hint")}>
           <ToolbarPositionPicker />
         </Row>
@@ -279,6 +282,45 @@ function ThemePicker() {
         })}
       </div>
       {pref === "system" && <div className="row-desc">{t(`theme.systemNow.${resolved}`)}</div>}
+    </div>
+  );
+}
+
+/** 主题色：一排色块，第一个是不用主题色（黑白），最后一个打开取色器 */
+function AccentPicker() {
+  const t = useT();
+  const accent = useAccentPref();
+  const custom = accent !== "none" && !ACCENTS.some((a) => a.color === accent);
+  const swatch = (color: string) => ({ "--swatch": color }) as CSSProperties;
+  return (
+    <div className="accent-picker" role="radiogroup" aria-label={t("accent.title")}>
+      {ACCENTS.map((a) => (
+        <label
+          key={a.id}
+          className={`accent-swatch ${a.id === "none" ? "none" : ""} ${accent === a.color ? "active" : ""}`}
+          title={t(`accent.${a.id}`)}
+          style={a.color === "none" ? undefined : swatch(a.color)}
+        >
+          <input
+            type="radio"
+            className="visually-hidden"
+            name="accent"
+            value={a.color}
+            checked={accent === a.color}
+            onChange={() => setAccentPref(a.color)}
+            aria-label={t(`accent.${a.id}`)}
+          />
+        </label>
+      ))}
+      <label className={`accent-swatch custom ${custom ? "active" : ""}`} title={t("accent.custom")} style={custom ? swatch(accent) : undefined}>
+        <input
+          type="color"
+          className="visually-hidden"
+          value={custom ? accent : "#2563eb"}
+          onChange={(e) => setAccentPref(e.target.value as AccentPref)}
+          aria-label={t("accent.custom")}
+        />
+      </label>
     </div>
   );
 }

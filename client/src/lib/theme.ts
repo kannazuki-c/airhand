@@ -80,3 +80,100 @@ export function useThemePref(): ThemePref {
 export function useResolvedTheme(): Theme {
   return useSyncExternalStore(subscribe, resolvedTheme);
 }
+
+// ───────────────────────── 主题色 ─────────────────────────
+//
+// 底色始终是中性的灰阶；主题色只给主按钮、选中项、开关和键盘焦点用，状态色（绿、橙、红）不跟着变。
+// "none" = 不用主题色：主按钮是黑白反色。其他值是 #rrggbb，深色主题下自动提亮一些，按钮上的字按亮度选黑或白。
+//
+// 样稿：选择记在 localStorage（桌面版之后应和外观一样记进 config.toml，打开窗口时注入 __AIRHAND_ACCENT__）。
+
+export type AccentPref = "none" | `#${string}`;
+
+export type AccentId = "none" | "blue" | "indigo" | "violet" | "pink" | "red" | "orange" | "green" | "teal";
+
+/** 预设的主题色（Tailwind 600 一档，浅色背景上对比度够） */
+export const ACCENTS: { id: AccentId; color: AccentPref }[] = [
+  { id: "none", color: "none" },
+  { id: "blue", color: "#2563eb" },
+  { id: "indigo", color: "#4f46e5" },
+  { id: "violet", color: "#7c3aed" },
+  { id: "pink", color: "#db2777" },
+  { id: "red", color: "#dc2626" },
+  { id: "orange", color: "#ea580c" },
+  { id: "green", color: "#16a34a" },
+  { id: "teal", color: "#0d9488" },
+];
+
+export const ACCENT_KEY = "airhand.accent";
+
+const isAccent = (v: unknown): v is AccentPref => v === "none" || (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v));
+
+function initialAccent(): AccentPref {
+  const injected = (globalThis as { __AIRHAND_ACCENT__?: unknown }).__AIRHAND_ACCENT__;
+  if (isAccent(injected)) return injected;
+  try {
+    const saved = globalThis.localStorage?.getItem(ACCENT_KEY);
+    if (isAccent(saved)) return saved;
+  } catch {
+    // 不让用存储：不用主题色
+  }
+  return "none";
+}
+
+let accent: AccentPref = initialAccent();
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const toHex = (c: number[]) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+/** 和白色按比例混合（深色主题下提亮） */
+const lighten = (hex: string, k: number) => toHex(rgb(hex).map((v) => v + (255 - v) * k));
+/** WCAG 相对亮度 */
+function luminance(hex: string) {
+  const [r, g, b] = rgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** 按钮上的字：和白字、黑字比，选对比度高的那个 */
+const onColor = (hex: string) => {
+  const l = luminance(hex);
+  return (1.05 / (l + 0.05) >= (l + 0.05) / 0.05) ? "#ffffff" : "#18181b";
+};
+
+function applyAccent() {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (accent === "none") {
+    delete root.dataset.accent;
+    for (const v of ["--accent-l", "--accent-l-on", "--accent-d", "--accent-d-on"]) root.style.removeProperty(v);
+    return;
+  }
+  const dark = lighten(accent, 0.18);
+  root.style.setProperty("--accent-l", accent);
+  root.style.setProperty("--accent-l-on", onColor(accent));
+  root.style.setProperty("--accent-d", dark);
+  root.style.setProperty("--accent-d-on", onColor(dark));
+  root.dataset.accent = "";
+}
+
+applyAccent();
+
+export const getAccentPref = () => accent;
+
+/** 切换并记下主题色 */
+export function setAccentPref(next: AccentPref) {
+  if (next === accent || !isAccent(next)) return;
+  accent = next;
+  applyAccent();
+  try {
+    globalThis.localStorage?.setItem(ACCENT_KEY, next);
+  } catch {
+    // 记不下来也照样切换
+  }
+  notify();
+}
+
+export function useAccentPref(): AccentPref {
+  return useSyncExternalStore(subscribe, getAccentPref);
+}
