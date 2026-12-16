@@ -13,8 +13,8 @@
   /* 背景装饰的颜色：选了主题色就用它，否则用文字色（单色的灰） */
   --deco: var(--text);
 }
-:root[data-accent] .main > .home { --deco: var(--accent-l); }
-:root[data-accent][data-theme="dark"] .main > .home { --deco: var(--accent-d); }
+:root[data-accent] .main > .home { --deco: var(--accent); }
+:root[data-accent][data-theme="dark"] .main > .home { --deco: color-mix(in srgb, var(--accent) 82%, white); }
 
 /* 可选的首页背景（设置 → 外观 → 首页背景，src/lib/theme.ts 设置 data-backdrop）：画在内容下面，不接收点击 */
 :root[data-backdrop="waves"] .main > .home::before,
