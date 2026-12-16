@@ -39,6 +39,7 @@
   --text-2: #52525b;
   --text-3: #71717a;
   --primary: #18181b;
+  --primary-text: var(--primary);
   --primary-hover: #34343a;
   --on-primary: #fafafa;
   --ring: rgb(24 24 27 / 0.2);
@@ -123,20 +124,21 @@
   --toast-fg: #18181b;
 }
 
-/* 主题色（src/lib/theme.ts 设置 data-accent 和 --accent-l / --accent-d）：只换主按钮、选中项、焦点这几样，底色和状态色不变 */
+/* 主题色（src/lib/theme.ts 设置 data-accent 和 --accent / --accent-on / --accent-text-d）：只换主按钮、选中项、焦点这几样，底色和状态色不变。
+   --primary 是实心色块（按钮、开关），--primary-text 是文字和图标；深色主题下实心色块不提亮，配白字，文字另用提亮的颜色 */
 :root[data-accent] {
-  --primary: var(--accent-l);
-  --primary-hover: color-mix(in oklab, var(--accent-l) 86%, black);
-  --on-primary: var(--accent-l-on);
-  --ring: color-mix(in srgb, var(--accent-l) 28%, transparent);
-  --accent-soft: color-mix(in srgb, var(--accent-l) 10%, transparent);
+  --primary: var(--accent);
+  --primary-hover: color-mix(in oklab, var(--accent) 86%, black);
+  --on-primary: var(--accent-on);
+  --primary-text: var(--accent);
+  --ring: color-mix(in srgb, var(--accent) 28%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 :root[data-accent][data-theme="dark"] {
-  --primary: var(--accent-d);
-  --primary-hover: color-mix(in oklab, var(--accent-d) 86%, white);
-  --on-primary: var(--accent-d-on);
-  --ring: color-mix(in srgb, var(--accent-d) 34%, transparent);
-  --accent-soft: color-mix(in srgb, var(--accent-d) 15%, transparent);
+  --primary-hover: color-mix(in oklab, var(--accent) 88%, white);
+  --primary-text: var(--accent-text-d);
+  --ring: color-mix(in srgb, var(--accent-text-d) 34%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 * {
@@ -390,7 +392,7 @@ html.os-linux:not(.maximized) .app:not(.immersive)::after {
 }
 .home-tab .tab-title { -webkit-mask-image: none; mask-image: none; }
 .home-tab .tab-icon { width: auto; height: auto; }
-.home-tab .logo, .about-head .logo { color: var(--primary); }
+.home-tab .logo, .about-head .logo { color: var(--primary-text); }
 .web-label {
   padding-left: 12px;
   margin-left: 4px;
@@ -1632,7 +1634,7 @@ dialog::backdrop {
     0 0 0 1px var(--border);
 }
 .nav-item.active svg {
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .nav-dot {
   width: 7px;
@@ -1886,7 +1888,7 @@ label.row-title {
   box-shadow: inset 0 0 0 1px var(--text-3);
 }
 .theme-option.active {
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 2px var(--primary);
 }
@@ -2248,7 +2250,7 @@ label.row-title {
   border-radius: var(--r);
 }
 .route-times .selected { background: var(--accent-soft); }
-.route-times .selected dt { color: var(--primary); font-weight: 600; }
+.route-times .selected dt { color: var(--primary-text); font-weight: 600; }
 .route-times dd { font-size: 17px; font-weight: 600; }
 .route-info > div { margin-block: 4px; }
 .route-settings {
@@ -2259,7 +2261,7 @@ label.row-title {
   padding-block-start: 11px;
   border-top: 1px solid var(--border);
   width: 100%;
-  color: var(--primary);
+  color: var(--primary-text);
   font-size: 13px;
   font-weight: 550;
 }
@@ -2329,7 +2331,7 @@ label.row-title {
 }
 .tb-btn[aria-expanded="true"],
 .tb-btn[aria-pressed="true"] {
-  color: var(--primary);
+  color: var(--primary-text);
   background: var(--accent-soft);
 }
 .tb-btn.danger { color: var(--bad); }
@@ -2804,7 +2806,7 @@ label.row-title {
 }
 .app-chooser header { justify-content: space-between; flex-wrap: wrap; }
 .app-chooser h2 { font-size: 1.25rem; }
-.app-chooser h2 svg, .app-list svg { color: var(--primary); }
+.app-chooser h2 svg, .app-list svg { color: var(--primary-text); }
 .app-chooser p { margin: 8px 0 18px; line-height: 1.6; }
 .app-filter {
   padding-inline: 12px;

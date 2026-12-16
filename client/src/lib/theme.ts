@@ -84,7 +84,8 @@ export function useResolvedTheme(): Theme {
 // ───────────────────────── 主题色 ─────────────────────────
 //
 // 底色始终是中性的灰阶；主题色只给主按钮、选中项、开关和键盘焦点用，状态色（绿、橙、红）不跟着变。
-// "none" = 不用主题色：主按钮是黑白反色。其他值是 #rrggbb，深色主题下自动提亮一些，按钮上的字按亮度选黑或白。
+// "none" = 不用主题色：主按钮是黑白反色。其他值是 #rrggbb：按钮等实心色块两种主题都用它本身，上面的字优先用白色；
+// 深色主题下文字和图标用提亮后的颜色，不然在深色底上看不清。
 // 默认用蓝色，和图标、0.4.7 的主色一致；想要纯黑白可以在设置里选"黑白"，也可以把 DEFAULT_ACCENT 改成 "none"。
 //
 // 样稿：选择记在 localStorage（桌面版之后应和外观一样记进 config.toml，打开窗口时注入 __AIRHAND_ACCENT__）。
@@ -139,25 +140,20 @@ function luminance(hex: string) {
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-/** 按钮上的字：和白字、黑字比，选对比度高的那个 */
-const onColor = (hex: string) => {
-  const l = luminance(hex);
-  return (1.05 / (l + 0.05) >= (l + 0.05) / 0.05) ? "#ffffff" : "#18181b";
-};
+/** 按钮上的字：白字对比度够 3:1（按钮字是粗体、不算小）就用白字，只有很浅的颜色才用黑字 */
+const onColor = (hex: string) => (1.05 / (luminance(hex) + 0.05) >= 3 ? "#ffffff" : "#18181b");
 
 function applyAccent() {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   if (accent === "none") {
     delete root.dataset.accent;
-    for (const v of ["--accent-l", "--accent-l-on", "--accent-d", "--accent-d-on"]) root.style.removeProperty(v);
+    for (const v of ["--accent", "--accent-on", "--accent-text-d"]) root.style.removeProperty(v);
     return;
   }
-  const dark = lighten(accent, 0.18);
-  root.style.setProperty("--accent-l", accent);
-  root.style.setProperty("--accent-l-on", onColor(accent));
-  root.style.setProperty("--accent-d", dark);
-  root.style.setProperty("--accent-d-on", onColor(dark));
+  root.style.setProperty("--accent", accent);
+  root.style.setProperty("--accent-on", onColor(accent));
+  root.style.setProperty("--accent-text-d", lighten(accent, 0.42));
   root.dataset.accent = "";
 }
 

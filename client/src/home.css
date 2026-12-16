@@ -92,7 +92,7 @@
 .card-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .card-eyebrow { font-size: .85rem; font-weight: 500; color: var(--text-3); }
 .card-title svg, .card-foot svg, .terminal-explainer svg {
-  color: var(--primary);
+  color: var(--primary-text);
   flex: none;
 }
 .card-text, .card-foot, .server-note, .terminal-explainer {
@@ -171,7 +171,7 @@
 /* 连接方式的图标：未选中时比文字淡一档，选中时用主色（选了主题色就是主题色） */
 .modes svg { color: var(--text-3); transition: color .16s; }
 .modes input:enabled:hover + span svg { color: inherit; }
-.modes input:checked + span svg { color: var(--primary); }
+.modes input:checked + span svg { color: var(--primary-text); }
 @container card (width < 590px) {
   .modes label > span { flex-direction: column; min-height: 60px; font-size: .9rem; gap: 6px; }
   .modes svg { width: 21px; height: 21px; }
@@ -183,10 +183,10 @@
   .modes label > span { flex-direction: row; min-height: 42px; }
 }
 .choices svg { flex: none; }
-.choices input:enabled:hover + span { color: var(--primary); }
+.choices input:enabled:hover + span { color: var(--primary-text); }
 .choices input:checked + span {
   background: var(--seg-active);
-  color: var(--primary);
+  color: var(--primary-text);
   box-shadow: var(--shadow-sm), 0 0 0 1px var(--border);
   font-weight: 650;
 }
@@ -222,7 +222,7 @@
 }
 .code-entry { padding-inline: 16px 9px; }
 .code-entry:focus-within, .device-search:focus-within {
-  border-color: var(--primary);
+  border-color: var(--primary-text);
   box-shadow: 0 0 0 3px var(--ring);
 }
 .code-entry.invalid, .connect-form .pairing-input[aria-invalid="true"] {
@@ -246,7 +246,7 @@
   font-size: 1.8rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  caret-color: var(--primary);
+  caret-color: var(--primary-text);
 }
 .code-entry input:placeholder-shown {
   font-size: 1.06rem;
@@ -266,7 +266,7 @@
   font-weight: 600;
   line-height: 1.4;
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--primary-text);
 }
 .big-code:hover:not(:disabled) .copy-action { background: var(--primary); color: var(--on-primary); }
 /* 粘贴只是填控制码的辅助操作：平时是中性的文字按钮，鼠标放上去才有浅灰底，不用主题色 */
@@ -289,10 +289,10 @@
 }
 .card-actions .primary-btn.ready:enabled:hover { background: var(--primary-hover); }
 .card-actions .primary-btn:disabled { background: var(--accent-soft); color: var(--text-2); }
-.card-actions .spinner { border-color: var(--border-2); border-top-color: var(--primary); }
+.card-actions .spinner { border-color: var(--border-2); border-top-color: var(--primary-text); }
 .server-note { margin-top: -10px; gap: 4px 12px; }
 .server-note span { flex: 1 1 160px; }
-.server-note button { color: var(--primary); min-height: 26px; }
+.server-note button { color: var(--primary-text); min-height: 26px; }
 /* 远程终端的说明：照样占住"画质"那块的高度，切换模式时下面的按钮不跳；
    但不画色块，只是一行和其他说明一样的灰色小字，放在顶部 */
 .terminal-explainer { min-height: 100px; align-items: flex-start; padding-top: 2px; font-size: .88rem; color: var(--text-3); }
@@ -450,7 +450,7 @@
   }
 }
 .device-open { min-width: 0; flex: 1; text-align: left; gap: 12px; padding: 0; min-height: 52px; border-radius: 8px; }
-.device-open:enabled:hover .device-name, .device-item .avatar { color: var(--primary); }
+.device-open:enabled:hover .device-name, .device-item .avatar { color: var(--primary-text); }
 .device-item .avatar { background: var(--accent-soft); box-shadow: none; position: relative; }
 /* 连接方式不是远程桌面时，系统标志右下角的小角标（仅观看、扩展屏幕、远程应用、远程终端） */
 .device-item .avatar-badge {
