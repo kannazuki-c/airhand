@@ -10,6 +10,7 @@ import type { DesktopMode, RemoteSession } from "../lib/session";
 import { isDesktop, selectedRelay, useSession, useStore } from "../lib/store";
 import devicesIllustration from "./devices.svg";
 import { IconAppWindow, IconExtension, IconEye, IconHistory, IconMonitor, IconPencil, IconSearch, IconTerminal, IconTrash } from "./Icons";
+import { OsIcon } from "./OsIcons";
 
 /** 网页版的列表只在本次访问中有效；不为显示历史额外存储设备数据。 */
 export function DeviceList() {
@@ -151,7 +152,10 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }
         <>
           <button className="device-open" title={action ? `${action} · ${detail}` : detail}
             disabled={disabled && !session} onClick={onOpen}>
-            <span className="avatar"><Icon size={19} /></span>
+            <span className="avatar" title={device.os || undefined}>
+              <OsIcon os={device.os} size={19} />
+              {mode !== "desktop" && <span className="avatar-badge"><Icon size={11} /></span>}
+            </span>
             <span className="device-meta">
               {action && <span className="visually-hidden">{action} </span>}
               <span className="device-name ellipsis">{title}</span>
