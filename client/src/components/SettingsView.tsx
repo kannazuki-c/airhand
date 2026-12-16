@@ -14,7 +14,7 @@ import { problemText, updateProblemText } from "../lib/messages";
 import { OS } from "../lib/platform";
 import { normalizeFingerprint, validServer } from "../lib/server-config";
 import { serverStatus, store, useStore, type SettingsSection } from "../lib/store";
-import { ACCENTS, THEMES, setAccentPref, setThemePref, useAccentPref, useResolvedTheme, useThemePref, type AccentPref, type ThemePref } from "../lib/theme";
+import { ACCENTS, BACKDROPS, THEMES, setAccentPref, setBackdropPref, setThemePref, useAccentPref, useBackdropPref, useResolvedTheme, useThemePref, type AccentPref, type ThemePref } from "../lib/theme";
 import {
   IconArrowLeft,
   IconCheck,
@@ -229,6 +229,9 @@ function GeneralPage() {
         <Row title={t("accent.title")} desc={t("accent.desc")}>
           <AccentPicker />
         </Row>
+        <Row title={t("backdrop.title")} desc={t("backdrop.desc")}>
+          <BackdropPicker />
+        </Row>
         <Row title={t("toolbar.position")} desc={t("toolbar.hint")}>
           <ToolbarPositionPicker />
         </Row>
@@ -321,6 +324,21 @@ function AccentPicker() {
           aria-label={t("accent.custom")}
         />
       </label>
+    </div>
+  );
+}
+
+/** 首页背景：纯色 / 波浪 / 光晕 */
+function BackdropPicker() {
+  const t = useT();
+  const current = useBackdropPref();
+  return (
+    <div className="segmented" role="group" aria-label={t("backdrop.title")}>
+      {BACKDROPS.map((b) => (
+        <button type="button" key={b} className={current === b ? "active" : ""} aria-pressed={current === b} onClick={() => setBackdropPref(b)}>
+          {t(`backdrop.${b}`)}
+        </button>
+      ))}
     </div>
   );
 }

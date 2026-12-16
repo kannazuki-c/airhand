@@ -8,7 +8,39 @@
   padding: clamp(22px, 6vh, 72px) clamp(16px, 4vw, 64px) 40px;
   scroll-padding-block: 24px;
   background: var(--bg);
+  position: relative;
+  isolation: isolate;
+  /* 背景装饰的颜色：选了主题色就用它，否则用文字色（单色的灰） */
+  --deco: var(--text);
 }
+:root[data-accent] .main > .home { --deco: var(--accent-l); }
+:root[data-accent][data-theme="dark"] .main > .home { --deco: var(--accent-d); }
+
+/* 可选的首页背景（设置 → 外观 → 首页背景，src/lib/theme.ts 设置 data-backdrop）：画在内容下面，不接收点击 */
+:root[data-backdrop="waves"] .main > .home::before,
+:root[data-backdrop="glow"] .main > .home::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+/* 波浪：原来的 waves.svg 只当形状（遮罩），颜色跟主题色走 */
+:root[data-backdrop="waves"] .main > .home::before {
+  background: var(--deco);
+  -webkit-mask: url('./components/waves.svg') center bottom / 100% 70% no-repeat;
+  mask: url('./components/waves.svg') center bottom / 100% 70% no-repeat;
+  opacity: 0.32;
+}
+:root[data-backdrop="waves"][data-theme="dark"] .main > .home::before { opacity: 0.4; }
+:root[data-backdrop="waves"]:not([data-accent]) .main > .home::before { opacity: 0.2; }
+/* 光晕：左上、右下两团很淡的颜色 */
+:root[data-backdrop="glow"] .main > .home::before {
+  background:
+    radial-gradient(55% 65% at 6% 0%, color-mix(in srgb, var(--deco) 16%, transparent), transparent 72%),
+    radial-gradient(50% 60% at 100% 100%, color-mix(in srgb, var(--deco) 11%, transparent), transparent 72%);
+}
+:root[data-backdrop="glow"]:not([data-accent]) .main > .home::before { opacity: 0.6; }
 .home-inner {
   flex: none;
   width: min(1080px, 100%);

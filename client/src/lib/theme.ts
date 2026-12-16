@@ -177,3 +177,53 @@ export function setAccentPref(next: AccentPref) {
 export function useAccentPref(): AccentPref {
   return useSyncExternalStore(subscribe, getAccentPref);
 }
+
+// ───────────────────────── 首页背景 ─────────────────────────
+//
+// plain：纯色底（默认）。waves：波浪（components/waves.svg 当遮罩）、glow：两团光晕，都用主题色染色，
+// 没选主题色时是单色的灰。<html data-backdrop> 决定用哪种（home.css）。同样先记在 localStorage。
+
+export type BackdropPref = "plain" | "waves" | "glow";
+export const BACKDROPS: BackdropPref[] = ["plain", "waves", "glow"];
+export const BACKDROP_KEY = "airhand.backdrop";
+
+const isBackdrop = (v: unknown): v is BackdropPref => v === "plain" || v === "waves" || v === "glow";
+
+function initialBackdrop(): BackdropPref {
+  const injected = (globalThis as { __AIRHAND_BACKDROP__?: unknown }).__AIRHAND_BACKDROP__;
+  if (isBackdrop(injected)) return injected;
+  try {
+    const saved = globalThis.localStorage?.getItem(BACKDROP_KEY);
+    if (isBackdrop(saved)) return saved;
+  } catch {
+    // 不让用存储：纯色
+  }
+  return "plain";
+}
+
+let backdrop: BackdropPref = initialBackdrop();
+
+function applyBackdrop() {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.backdrop = backdrop;
+}
+
+applyBackdrop();
+
+export const getBackdropPref = () => backdrop;
+
+export function setBackdropPref(next: BackdropPref) {
+  if (next === backdrop || !isBackdrop(next)) return;
+  backdrop = next;
+  applyBackdrop();
+  try {
+    globalThis.localStorage?.setItem(BACKDROP_KEY, next);
+  } catch {
+    // 记不下来也照样切换
+  }
+  notify();
+}
+
+export function useBackdropPref(): BackdropPref {
+  return useSyncExternalStore(subscribe, getBackdropPref);
+}
