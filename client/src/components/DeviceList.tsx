@@ -12,6 +12,9 @@ import devicesIllustration from "./devices.svg";
 import { IconAppWindow, IconExtension, IconEye, IconHistory, IconMonitor, IconPencil, IconSearch, IconTerminal, IconTrash } from "./Icons";
 import { OsIcon } from "./OsIcons";
 
+/** 超过这么多台设备才显示搜索框 */
+const SEARCH_FROM = 6;
+
 /** 网页版的列表只在本次访问中有效；不为显示历史额外存储设备数据。 */
 export function DeviceList() {
   const t = useT();
@@ -39,11 +42,13 @@ export function DeviceList() {
   return (
     <section className="card devices" aria-labelledby="devices-title">
       <header className="card-head">
+        {/* 和上面两张卡片一样不带图标；数量是灰色的小标签 */}
         <h2 id="devices-title" className="card-title">
-          <IconHistory size={21} />{t(web ? "devices.recent" : "devices.title")}
+          {t(web ? "devices.recent" : "devices.title")}
           {devices.length > 0 && <span className="count">{devices.length}</span>}
         </h2>
-        {(devices.length > 0 || query) && (
+        {/* 设备不多时一眼就能看完，搜索框到超过 6 台（或者正在搜索）时才出现 */}
+        {(devices.length > SEARCH_FROM || query) && (
           <search className="device-search">
             <IconSearch size={16} />
             <input type="search" name="devices" ref={search} value={query} autoComplete="off" spellCheck={false}

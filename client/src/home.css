@@ -359,12 +359,16 @@
   gap: 14px;
   padding-block: 18px;
 }
+/* "我的设备"是大卡片底部的一节，标题比上面两张卡片的小一档；数量是灰色小标签 */
+.devices .card-title { font-size: 1.1rem; }
 .devices .count {
-  color: var(--primary);
-  padding: 2px 8px;
+  color: var(--text-2);
+  padding: 1px 8px;
   border-radius: 12px;
-  background: var(--accent-soft);
-  font-size: .86rem;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: .82rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .devices-empty {
@@ -398,7 +402,7 @@
 .device-grid {
   display: grid;
   list-style: none;
-  gap: 0 18px;
+  gap: 2px 12px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 306px), 1fr));
   margin: 0;
   padding: 0;
@@ -413,14 +417,35 @@
   display: flex;
   align-items: center;
 }
+/* 每台设备一行，不画分隔线；悬停时整行一块圆角浅灰底 */
 .device-item {
+  position: relative;
   min-width: 0;
   gap: 6px;
-  padding: 4px 2px;
-  min-height: 64px;
-  border-top: 1px solid var(--border);
+  padding: 4px 8px;
+  min-height: 60px;
+  border-radius: var(--r-md);
 }
-.device-item:hover, .device-item:focus-within { background: var(--hover); }
+.device-item:hover, .device-item:focus-within { background: var(--sunken); }
+/* 有鼠标时，右边的按钮平时藏起来，悬停或键盘焦点进来才浮出，盖在这一行末尾，
+   这样平时整行都留给名字、控制码和时间，不会被按钮挤成"59分钟…"。触屏照旧一直显示。 */
+@media (hover: hover) {
+  .device-actions {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    translate: 0 -50%;
+    padding-left: 28px;
+    background: linear-gradient(90deg, transparent, var(--sunken) 24px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s;
+  }
+  .device-item:hover .device-actions, .device-item:focus-within .device-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .device-open { min-width: 0; flex: 1; text-align: left; gap: 12px; padding: 0; min-height: 52px; border-radius: 8px; }
 .device-open:enabled:hover .device-name, .device-item .avatar { color: var(--primary); }
 .device-item .avatar { background: var(--accent-soft); box-shadow: none; position: relative; }
