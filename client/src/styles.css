@@ -403,6 +403,7 @@ html.os-linux:not(.maximized) .app:not(.immersive)::after {
 .titlebar.landing .home-tab {
   background: none;
   box-shadow: none;
+  color: var(--text);
   font-size: 17px;
   font-weight: 680;
   letter-spacing: 0;

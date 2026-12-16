@@ -42,7 +42,9 @@ import {
 import { Logo } from "./Logo";
 
 export function TitleBar() {
-  const landing = useStore((s) => !s.sessions.length && s.view === "home");
+  // 没有远程会话时，左上角的"主页"标签就是品牌名（Airhand），首页和设置页都按同一种样子画，
+  // 不能一进设置就退回成灰色的普通标签
+  const landing = useStore((s) => !s.sessions.length);
   return (
     <header className={`titlebar ${landing ? "landing" : ""} ${NATIVE_WINDOW_BUTTONS ? "native-buttons" : ""}`} data-tauri-drag-region="deep">
       <TabStrip />
