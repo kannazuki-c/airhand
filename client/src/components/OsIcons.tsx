@@ -34,7 +34,7 @@ export type OsKind = "windows" | "mac" | "android" | "ubuntu" | "debian" | "fedo
 export function osKind(os: string): OsKind {
   const s = os.toLowerCase();
   if (s.includes("windows")) return "windows";
-  if (/\bmac ?os|os x|darwin/.test(s)) return "mac";
+  if (/\bmac ?os|os x|darwin|\bi(pad)?os\b/.test(s)) return "mac";
   if (s.includes("android")) return "android";
   if (s.includes("ubuntu")) return "ubuntu";
   if (s.includes("debian")) return "debian";

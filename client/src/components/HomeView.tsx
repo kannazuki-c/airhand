@@ -8,6 +8,7 @@ import { store, useStore } from "../lib/store";
 import { ConnectCard } from "./ConnectCard";
 import { DeviceList } from "./DeviceList";
 import { IconCheck, IconCopy, IconInfo, IconMonitor, IconRefresh, IconShieldCheck, IconTerminal, IconWarn } from "./Icons";
+import { OsIcon, osKind } from "./OsIcons";
 import { PairingCode } from "./PairingCode";
 
 const LocalTerminals = lazy(() => import("./LocalTerminals"));
@@ -229,7 +230,10 @@ function Controllers({ host }: { host: HostState }) {
       <ul className="controller-list">
         {list.map((c) => (
           <li key={c.id} className="controller">
-            <span className="avatar small">{(c.name || "?").slice(0, 1).toUpperCase()}</span>
+            {/* 知道对方系统时显示系统标志（和"我的设备"一样），否则是名字的首字母 */}
+            <span className="avatar small" title={c.os || undefined}>
+              {c.os && osKind(c.os) !== "other" ? <OsIcon os={c.os} size={17} /> : (c.name || "?").slice(0, 1).toUpperCase()}
+            </span>
             <span className="controller-meta">
               <span className="controller-name">
                 <span className="ellipsis">{c.name || t("host.unknownDevice")}</span>

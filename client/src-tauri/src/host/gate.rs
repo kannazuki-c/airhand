@@ -136,6 +136,7 @@ impl DesktopGate {
                 application: a.mode == airhand_proto::handshake::SessionMode::Application,
                 extension: matches!(a.mode, airhand_proto::handshake::SessionMode::Extension(_)),
                 view_only: a.mode == airhand_proto::handshake::SessionMode::ViewOnly,
+                os: a.os.clone(),
             });
         });
     }
