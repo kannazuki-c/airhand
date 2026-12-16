@@ -24,6 +24,8 @@ export function DeviceList() {
   const sessions = useStore((s) => s.sessions);
   const disabled = useStore((s) => s.draft.busy || s.savingServers) || relay.status.state !== "connected";
   const preset = useStore((s) => s.draft.preset);
+  // 上面选了什么连接方式，点设备就用什么方式；远程终端不是桌面会话，单独走 openTerminal
+  const terminal = useStore((s) => s.draft.mode === "terminal");
   const mode = useStore((s) => s.draft.mode === "terminal" ? "desktop" : s.draft.mode);
   const codec = bestCodec(useStore((s) => s.decoders));
   const [query, setQuery] = useState("");
@@ -72,10 +74,9 @@ export function DeviceList() {
       {shown.length > 0 ? (
         <ul className="device-grid" role="list">
           {shown.map((d) => (
-            <DeviceItem key={`${d.server}/${d.code}`} device={d} session={mode === "application" ? undefined : open.get(d.code)} disabled={disabled}
-              mode={mode}
-              onOpen={() => void openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode })}
-              onApp={() => void openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode: "application" })}
+            <DeviceItem key={`${d.server}/${d.code}`} device={d} session={terminal || mode === "application" ? undefined : open.get(d.code)} disabled={disabled}
+              mode={terminal ? "terminal" : mode}
+              onOpen={() => void (terminal ? openTerminal(d.code) : openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode }))}
               onForget={() => {
                 forgetDevice(d);
                 setRemoved(d);
@@ -104,13 +105,12 @@ export function DeviceList() {
   );
 }
 
-function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }: {
+function DeviceItem({ device, session, disabled, mode, onOpen, onForget }: {
   device: SavedDevice;
   session?: RemoteSession;
   disabled: boolean;
-  mode: DesktopMode;
+  mode: DesktopMode | "terminal";
   onOpen: () => void;
-  onApp: () => void;
   onForget: () => void;
 }) {
   const t = useT();
@@ -118,7 +118,7 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }
   const [editing, setEditing] = useState(false);
   const title = deviceTitle(device);
   const action = mode === "application" ? t("apps.choose") : mode === "desktop" ? "" : t(`connect.${mode}`);
-  const Icon = mode === "application" ? IconAppWindow : mode === "viewOnly" ? IconEye : mode === "extension" ? IconExtension : IconMonitor;
+  const Icon = mode === "application" ? IconAppWindow : mode === "viewOnly" ? IconEye : mode === "extension" ? IconExtension : mode === "terminal" ? IconTerminal : IconMonitor;
   const preset = device.quality && matchPreset(device.quality);
   const status = session
     ? session.state === "live" ? t("devices.open") : sessionStateText(session)
@@ -173,13 +173,8 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }
               {meta}
             </span>
           </button>
+          {/* 连接方式统一由上面的模式决定，行上只留管理设备本身的操作 */}
           <div className="device-actions">
-            {mode === "desktop" && /windows/i.test(device.os) && (
-              <button className="icon-btn" title={t("apps.choose")} aria-label={`${t("apps.choose")} ${title}`}
-                disabled={disabled} onClick={onApp}><IconAppWindow size={17} /></button>
-            )}
-            {mode !== "viewOnly" && <button className="icon-btn" title={t("devices.terminal")} aria-label={`${t("devices.terminal")} ${title}`}
-              disabled={disabled} onClick={() => void openTerminal(device.code)}><IconTerminal size={16} /></button>}
             <button className="icon-btn" title={t("devices.rename")} aria-label={`${t("devices.rename")} ${title}`}
               onClick={() => setEditing(true)}><IconPencil size={15} /></button>
             <button className="icon-btn" title={t("devices.forget")} aria-label={`${t("devices.forget")} ${title}`}
