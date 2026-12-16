@@ -327,7 +327,7 @@ export function ConnectCard() {
         )}
 
         <div className="card-actions">
-          <button type="submit" className="primary-btn large" disabled={busy || saving || !online}>
+          <button type="submit" className={`primary-btn large ${validControlCode(code) ? "ready" : ""}`} disabled={busy || saving || !online}>
             {busy && <span className="spinner" />}
             <span>{t(busy ? "connect.busy" : terminal ? "connect.openTerminal" : application ? "apps.choose" : "connect.go")}</span>
             {!busy && <IconArrowRight size={18} />}

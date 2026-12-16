@@ -52,7 +52,8 @@ function ThisDevice({ host }: { host: HostState | null }) {
     <section className="card host-card" aria-labelledby="host-title">
       <header className="card-head">
         <h2 id="host-title" className="card-title"><IconMonitor size={21} />{t("host.title")}</h2>
-        <span className={`status-pill ${status.tone}`}><span className="dot" />{t(status.label)}</span>
+        {/* 正常时标题栏已经显示"在线"，这里只在有问题（停止、连接中、离线……）时才显示 */}
+        {status.tone !== "good" && <span className={`status-pill ${status.tone}`}><span className="dot" />{t(status.label)}</span>}
       </header>
       <div className="host-access">
         {name && <p className="host-name ellipsis" title={name}>{name}</p>}
