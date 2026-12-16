@@ -85,6 +85,7 @@ export function useResolvedTheme(): Theme {
 //
 // 底色始终是中性的灰阶；主题色只给主按钮、选中项、开关和键盘焦点用，状态色（绿、橙、红）不跟着变。
 // "none" = 不用主题色：主按钮是黑白反色。其他值是 #rrggbb，深色主题下自动提亮一些，按钮上的字按亮度选黑或白。
+// 默认用蓝色，和图标、0.4.7 的主色一致；想要纯黑白可以在设置里选"黑白"，也可以把 DEFAULT_ACCENT 改成 "none"。
 //
 // 样稿：选择记在 localStorage（桌面版之后应和外观一样记进 config.toml，打开窗口时注入 __AIRHAND_ACCENT__）。
 
@@ -107,6 +108,9 @@ export const ACCENTS: { id: AccentId; color: AccentPref }[] = [
 
 export const ACCENT_KEY = "airhand.accent";
 
+/** 没选过主题色时用的（品牌色） */
+export const DEFAULT_ACCENT: AccentPref = "#2563eb";
+
 const isAccent = (v: unknown): v is AccentPref => v === "none" || (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v));
 
 function initialAccent(): AccentPref {
@@ -116,9 +120,9 @@ function initialAccent(): AccentPref {
     const saved = globalThis.localStorage?.getItem(ACCENT_KEY);
     if (isAccent(saved)) return saved;
   } catch {
-    // 不让用存储：不用主题色
+    // 不让用存储：用默认主题色
   }
-  return "none";
+  return DEFAULT_ACCENT;
 }
 
 let accent: AccentPref = initialAccent();
