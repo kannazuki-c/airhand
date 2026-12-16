@@ -1569,13 +1569,14 @@ dialog::backdrop {
   min-height: 0;
   display: flex;
 }
+/* 设置侧栏：紧凑的列表；选中项和右边分段按钮的选中块一样（浮起的小卡片），只有图标跟主题色 */
 .settings-nav {
   width: 220px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 16px 12px;
+  padding: 12px 8px;
   border-right: 1px solid var(--border);
   overflow-y: auto;
 }
@@ -1584,10 +1585,10 @@ dialog::backdrop {
   align-items: center;
   gap: 8px;
   align-self: flex-start;
-  height: 30px;
-  padding: 0 10px 0 8px;
-  margin-bottom: 14px;
-  border-radius: var(--r);
+  height: 32px;
+  padding: 0 8px;
+  margin-bottom: 8px;
+  border-radius: var(--r-sm);
   font-size: 13px;
   color: var(--text-2);
 }
@@ -1596,21 +1597,22 @@ dialog::backdrop {
   color: var(--text);
 }
 .settings-nav-title {
-  padding: 0 10px 8px;
-  font-size: 20px;
-  font-weight: 700;
+  padding: 0 8px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
   letter-spacing: 0;
 }
 .nav-item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: var(--r);
   text-align: left;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text-2);
   transition:
     background 0.12s,
@@ -1627,6 +1629,9 @@ dialog::backdrop {
   box-shadow:
     var(--shadow-sm),
     0 0 0 1px var(--border);
+}
+.nav-item.active svg {
+  color: var(--primary);
 }
 .nav-dot {
   width: 7px;
@@ -3163,15 +3168,6 @@ label.row-title {
 }
 .settings-nav {
   background: var(--chrome);
-}
-.nav-item {
-  min-height: 40px;
-  border-radius: 11px;
-}
-.nav-item.active {
-  color: var(--primary);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 15%, transparent);
 }
 .tile-open {
   position: absolute;
