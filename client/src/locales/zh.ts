@@ -90,7 +90,7 @@ export default {
   "host.clickToCopy": "点击复制",
   "host.newCode": "更换控制码",
   "host.pairing": "配对码",
-  "host.pairingHint": "首次连接时需要",
+  "host.pairingHint": "设备第一次连接本机时要输入",
   "host.copyPairing": "复制配对码",
   "host.showPairing": "显示配对码",
   "host.hidePairing": "隐藏配对码",
@@ -297,6 +297,7 @@ export default {
   "confirm.cancel": "取消",
 
   // 连接
+  "connect.eyebrow": "远程控制",
   "connect.title": "连接到另一台设备",
   "connect.mode": "连接方式",
   "connect.desktop": "远程桌面",

@@ -198,7 +198,10 @@ export function ConnectCard() {
 
   return (
     <section className="card connect-card" aria-labelledby="connect-title">
-      <h1 className="card-title" id="connect-title">{t("connect.title")}</h1>
+      <div className="card-heading">
+        <span className="card-eyebrow">{t("connect.eyebrow")}</span>
+        <h1 className="card-title" id="connect-title">{t("connect.title")}</h1>
+      </div>
       <form className="connect-form" method="post" noValidate onSubmit={(e) => {
         e.preventDefault();
         connect();

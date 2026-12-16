@@ -85,7 +85,7 @@ const en: Record<MsgKey, Msg> = {
   "host.clickToCopy": "Click to copy",
   "host.newCode": "Change the control code",
   "host.pairing": "Pairing code",
-  "host.pairingHint": "For first-time connections",
+  "host.pairingHint": "Needed the first time a device connects",
   "host.copyPairing": "Copy pairing code",
   "host.showPairing": "Show pairing code",
   "host.hidePairing": "Hide pairing code",
@@ -290,6 +290,7 @@ const en: Record<MsgKey, Msg> = {
   "confirm.quit.ok": "Quit",
   "confirm.cancel": "Cancel",
 
+  "connect.eyebrow": "Remote control",
   "connect.title": "Connect to another device",
   "connect.mode": "Connection type",
   "connect.desktop": "Remote desktop",

@@ -7,7 +7,7 @@ import { problemText } from "../lib/messages";
 import { store, useStore } from "../lib/store";
 import { ConnectCard } from "./ConnectCard";
 import { DeviceList } from "./DeviceList";
-import { IconCheck, IconCopy, IconInfo, IconMonitor, IconRefresh, IconShieldCheck, IconTerminal, IconWarn } from "./Icons";
+import { IconCheck, IconCopy, IconInfo, IconRefresh, IconShieldCheck, IconTerminal, IconWarn } from "./Icons";
 import { OsIcon, osKind } from "./OsIcons";
 import { PairingCode } from "./PairingCode";
 
@@ -51,19 +51,22 @@ function ThisDevice({ host }: { host: HostState | null }) {
   }, [count]);
   return (
     <section className="card host-card" aria-labelledby="host-title">
+      {/* 和 0.4.3 一样：上面一行小字"本机"，下面是大字的机器名 */}
       <header className="card-head">
-        <h2 id="host-title" className="card-title"><IconMonitor size={21} />{t("host.title")}</h2>
-        {/* 正常时标题栏已经显示"在线"，这里只在有问题（停止、连接中、离线……）时才显示 */}
-        {status.tone !== "good" && <span className={`status-pill ${status.tone}`}><span className="dot" />{t(status.label)}</span>}
+        <div className="card-heading">
+          <span className="card-eyebrow">{t("host.title")}</span>
+          <h2 id="host-title" className="card-title host-name ellipsis" title={name}>{name || t("common.thisComputer")}</h2>
+        </div>
+        <div className="host-head-side">
+          {/* 正常时标题栏已经显示"在线"，这里只在有问题（停止、连接中、离线……）时才显示 */}
+          {status.tone !== "good" && <span className={`status-pill ${status.tone}`}><span className="dot" />{t(status.label)}</span>}
+          {running && host.viewOnly != null && (
+            <button className="text-btn" onClick={() => store.openSettings("host")}>
+              {t(host.viewOnly ? "host.accessView" : "host.accessControl")}
+            </button>
+          )}
+        </div>
       </header>
-      <div className="host-access">
-        {name && <p className="host-name ellipsis" title={name}>{name}</p>}
-        {running && host.viewOnly != null && (
-          <button className="text-btn" onClick={() => store.openSettings("host")}>
-            {t(host.viewOnly ? "host.accessView" : "host.accessControl")}
-          </button>
-        )}
-      </div>
       {running && host.controllers.length > 0 && <Controllers host={host} />}
       {running && count > 0 && (
         <>
@@ -194,8 +197,9 @@ function Codes({ host }: { host: HostState }) {
         </div>
       ) : pairing && (
         <div className="pairing-row">
-          <div className="code-label">
-            <span>{t("host.pairing")}</span><span className="field-hint">{t("host.pairingHint")}</span>
+          <div className="pairing-text">
+            <span className="pairing-title">{t("host.pairing")}</span>
+            <span className="field-hint">{t("host.pairingHint")}</span>
           </div>
           <div className="pairing-actions">
             <PairingCode value={pairing} />
