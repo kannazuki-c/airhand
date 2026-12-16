@@ -26,22 +26,22 @@
 
   /* ── 浅色 ── */
   /* 窗口背景、标题栏、卡片 / 工具栏 / 弹出层、卡片里再深一点的、输入框 */
-  --bg: #f4f6f8;
-  --chrome: #edf1f5;
+  --bg: #f6f6f7;
+  --chrome: #ececee;
   --surface: #ffffff;
-  --surface-2: #fafbff;
-  --sunken: #eef1f8;
-  --hover: rgb(44 57 98 / 0.055);
-  --press: rgb(44 57 98 / 0.1);
-  --border: #e1e6f0;
-  --border-2: #c9d1e1;
-  --text: #171b2b;
-  --text-2: #535d76;
-  --text-3: #5f6c7e;
-  --primary: #245bca;
-  --primary-hover: #164aa9;
-  --on-primary: #ffffff;
-  --ring: rgb(76 95 218 / 0.24);
+  --surface-2: #f9f9fa;
+  --sunken: #f1f1f3;
+  --hover: rgb(0 0 0 / 0.045);
+  --press: rgb(0 0 0 / 0.08);
+  --border: #e4e4e7;
+  --border-2: #d4d4d8;
+  --text: #18181b;
+  --text-2: #52525b;
+  --text-3: #71717a;
+  --primary: #18181b;
+  --primary-hover: #34343a;
+  --on-primary: #fafafa;
+  --ring: rgb(24 24 27 / 0.2);
   --seg-active: #ffffff;
   --good: #11713d;
   --good-dot: #22c55e;
@@ -54,12 +54,12 @@
   --bad-dot: #ef4444;
   --bad-soft: rgb(239 68 68 / 0.09);
   --bad-line: rgb(220 38 38 / 0.28);
-  --shadow-sm: 0 2px 6px rgb(42 54 91 / 0.05);
-  --shadow: 0 12px 32px rgb(42 54 91 / 0.09), 0 2px 6px rgb(42 54 91 / 0.05);
-  --shadow-lg: 0 24px 64px rgb(31 42 79 / 0.18), 0 4px 14px rgb(31 42 79 / 0.08);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow: 0 6px 20px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.06);
+  --shadow-lg: 0 18px 48px rgb(0 0 0 / 0.16), 0 2px 8px rgb(0 0 0 / 0.08);
   --glass-surface: #ffffff;
   --glass-border: var(--border);
-  --accent-soft: rgb(76 95 218 / 0.1);
+  --accent-soft: rgb(24 24 27 / 0.06);
   --backdrop: rgb(24 24 27 / 0.32);
   --toast-bg: #18181b;
   --toast-fg: #fafafa;
@@ -84,23 +84,23 @@
 
 /* ── 深色 ── */
 :root[data-theme="dark"] {
-  --bg: #151718;
-  --chrome: #181b20;
-  --surface: #21252a;
-  --surface-2: #282d33;
-  --sunken: #181c20;
-  --hover: rgb(219 225 255 / 0.06);
-  --press: rgb(219 225 255 / 0.1);
-  --border: #2a3041;
-  --border-2: #3b435a;
-  --text: #f0f2fa;
-  --text-2: #adb5ca;
-  --text-3: #9ba9c4;
-  --primary: #a4caff;
-  --primary-hover: #c9e0ff;
-  --on-primary: #171a29;
-  --ring: rgb(167 179 255 / 0.3);
-  --seg-active: #30374d;
+  --bg: #111113;
+  --chrome: #0b0b0c;
+  --surface: #19191c;
+  --surface-2: #1d1d21;
+  --sunken: #131315;
+  --hover: rgb(255 255 255 / 0.055);
+  --press: rgb(255 255 255 / 0.09);
+  --border: #27272b;
+  --border-2: #38383e;
+  --text: #f4f4f5;
+  --text-2: #a1a1aa;
+  --text-3: #8a8a93;
+  --primary: #f4f4f5;
+  --primary-hover: #dcdce0;
+  --on-primary: #18181b;
+  --ring: rgb(244 244 245 / 0.22);
+  --seg-active: #2c2c31;
   --good: #4ade80;
   --good-dot: #22c55e;
   --good-soft: rgb(34 197 94 / 0.14);
@@ -112,12 +112,12 @@
   --bad-dot: #ef4444;
   --bad-soft: rgb(239 68 68 / 0.12);
   --bad-line: rgb(248 113 113 / 0.3);
-  --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.2);
-  --shadow: 0 14px 36px rgb(0 0 0 / 0.27), 0 2px 8px rgb(0 0 0 / 0.18);
-  --shadow-lg: 0 28px 72px rgb(0 0 0 / 0.55), 0 4px 16px rgb(0 0 0 / 0.3);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.3);
+  --shadow-lg: 0 22px 56px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.35);
   --glass-surface: var(--surface);
   --glass-border: var(--border);
-  --accent-soft: rgb(150 164 255 / 0.14);
+  --accent-soft: rgb(255 255 255 / 0.07);
   --backdrop: rgb(0 0 0 / 0.55);
   --toast-bg: #f4f4f5;
   --toast-fg: #18181b;
@@ -1905,11 +1905,11 @@ label.row-title {
 }
 /* 预览：一块小窗口，上面一条标题栏、两张卡片 */
 .theme-preview {
-  --p-bg: linear-gradient(140deg, #d7f4ed, #b1d5ff);
-  --p-bar: #f4f7fd;
+  --p-bg: #f4f4f5;
+  --p-bar: #e4e4e7;
   --p-card: #ffffff;
   --p-line: #e4e4e7;
-  --p-ink: #245bca;
+  --p-ink: #18181b;
   position: relative;
   height: 76px;
   display: grid;
@@ -1923,15 +1923,15 @@ label.row-title {
   box-shadow: inset 0 0 0 1px var(--p-line);
 }
 .theme-preview.dark, .theme-preview.system .tp-card:last-of-type {
-  --p-bg: linear-gradient(140deg, #143f47, #334b7c);
-  --p-bar: #15191d;
-  --p-card: #22272f;
-  --p-line: #353c45;
-  --p-ink: #a4caff;
+  --p-bg: #111113;
+  --p-bar: #0b0b0c;
+  --p-card: #1d1d21;
+  --p-line: #38383e;
+  --p-ink: #f4f4f5;
 }
 /* 跟随系统：左半浅色、右半深色 */
 .theme-preview.system {
-  background: linear-gradient(90deg, #d2e7ff 50%, #284266 50%);
+  background: linear-gradient(90deg, #f4f4f5 50%, #111113 50%);
 }
 .tp-bar {
   grid-column: 1 / -1;
@@ -1957,7 +1957,7 @@ label.row-title {
   opacity: 0.7;
 }
 .theme-preview.system .tp-bar {
-  background: linear-gradient(90deg, #f4f7fd 50%, #15191d 50%);
+  background: linear-gradient(90deg, #e4e4e7 50%, #0b0b0c 50%);
 }
 
 /* 服务器：修改的表单 */
@@ -3181,7 +3181,7 @@ label.row-title {
   }
   :root[data-theme="dark"] {
     --chrome: rgb(24 27 32 / 0.92);
-    --glass-surface: rgb(32 36 42 / 0.88);
+    --glass-surface: rgb(25 25 28 / 0.88);
     --glass-border: rgb(255 255 255 / 0.1);
   }
   .home-inner,

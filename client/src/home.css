@@ -1,4 +1,4 @@
-/* 控制台：只有首页用静态的天空和波纹背景。画面、终端和弹出窗口不参与合成。 */
+/* 控制台首页：纯色底，和其他页面一致。 */
 .main > .home {
   flex: 1;
   min-height: 0;
@@ -7,15 +7,7 @@
   flex-direction: column;
   padding: clamp(22px, 6vh, 72px) clamp(16px, 4vw, 64px) 40px;
   scroll-padding-block: 24px;
-  background:
-    url('./components/waves.svg') center bottom / 100% 70% no-repeat,
-    linear-gradient(135deg, #daf3ef, #f3f7fb 47%, #dfecfc);
-}
-:root[data-theme="dark"] .main > .home {
-  background:
-    url('./components/waves.svg') center bottom / 100% 70% no-repeat,
-    linear-gradient(135deg, #123638, #15181c 47%, #202d3d);
-  background-blend-mode: soft-light, normal;
+  background: var(--bg);
 }
 .home-inner {
   flex: none;
@@ -240,11 +232,10 @@
 .card-actions .primary-btn { flex: 1; }
 .card-actions .large { height: auto; min-height: 48px; }
 .card-actions .primary-btn:enabled {
-  background: #285fcf;
-  color: white;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 6px 15px rgb(43 74 190 / .18);
+  background: var(--primary);
+  color: var(--on-primary);
 }
-.card-actions .primary-btn:enabled:hover { background: #1b4fb8; }
+.card-actions .primary-btn:enabled:hover { background: var(--primary-hover); }
 .card-actions .primary-btn:disabled { background: var(--accent-soft); color: var(--text-2); }
 .card-actions .spinner { border-color: var(--border-2); border-top-color: var(--primary); }
 .server-note { margin-top: -10px; gap: 4px 12px; }
