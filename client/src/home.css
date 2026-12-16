@@ -164,9 +164,14 @@
   border-radius: 10px;
   transition: color .16s, background .16s, box-shadow .16s;
 }
-.modes label > span { min-height: 42px; font-size: .96rem; gap: 5px; line-height: 1.2; }
+.modes label > span { min-height: 42px; font-size: .96rem; gap: 6px; line-height: 1.2; }
+/* 连接方式的图标：未选中时比文字淡一档，选中时用主色（选了主题色就是主题色） */
+.modes svg { color: var(--text-3); transition: color .16s; }
+.modes input:enabled:hover + span svg { color: inherit; }
+.modes input:checked + span svg { color: var(--primary); }
 @container card (width < 590px) {
-  .modes label > span { flex-direction: column; min-height: 56px; font-size: .9rem; }
+  .modes label > span { flex-direction: column; min-height: 60px; font-size: .9rem; gap: 6px; }
+  .modes svg { width: 21px; height: 21px; }
 }
 @container card (width < 365px) {
   .modes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
