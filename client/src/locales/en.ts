@@ -351,6 +351,7 @@ const en: Record<MsgKey, Msg> = {
   "devices.search": "Search by name or code",
   "devices.noMatch": "No matching devices",
   "devices.rename": "Rename",
+  "devices.renameHint": "Enter to save · Esc to cancel",
   "devices.forget": "Remove device",
   "devices.removed": "Removed {name}",
   "devices.undo": "Undo",

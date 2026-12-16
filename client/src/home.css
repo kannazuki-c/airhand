@@ -465,7 +465,19 @@
 .device-open:disabled { opacity: .7; }
 .device-meta { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 5px; }
 .device-name, .device-rename { font-weight: 600; }
-.device-rename { border-bottom: 2px solid var(--primary); width: 100%; min-height: 26px; }
+/* 改名的输入框：和其他输入框一样的细边框和聚焦光晕，不再叠一圈粗焦点框加一条下划线 */
+.device-open.editing { cursor: default; }
+.device-rename {
+  width: 100%;
+  min-height: 30px;
+  margin-block: -3px;
+  padding: 0 8px;
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-2);
+}
+.device-rename:focus-visible { outline: none; }
+.device-rename:focus { box-shadow: inset 0 0 0 1px var(--primary), 0 0 0 3px var(--ring); }
 .device-sub { gap: 5px; color: var(--text-3); white-space: nowrap; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .device-actions .icon-btn:last-child:enabled:hover { color: var(--bad); background: var(--bad-soft); }
 .undo-bar { justify-content: space-between; gap: 10px; background: var(--accent-soft); padding: 10px 14px; border-radius: 10px; }

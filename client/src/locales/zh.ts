@@ -359,6 +359,7 @@ export default {
   "devices.search": "搜索名称或控制码",
   "devices.noMatch": "没有匹配的设备",
   "devices.rename": "重命名",
+  "devices.renameHint": "回车保存 · Esc 取消",
   "devices.forget": "移除设备",
   "devices.removed": "已移除 {name}",
   "devices.undo": "撤销",

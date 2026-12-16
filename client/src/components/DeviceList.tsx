@@ -142,22 +142,26 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onForget }: {
   return (
     <li className={`device-item ${session ? "open" : ""}`}>
       {editing ? (
-        <div className="device-meta">
-          <input className="device-rename" autoFocus defaultValue={title} maxLength={60} aria-label={t("devices.rename")}
-            onFocus={(e) => e.currentTarget.select()}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-              if (e.key === "Escape") e.currentTarget.value = title;
-              if (e.key === "Escape" || e.key === "Enter") {
-                e.preventDefault();
-                e.currentTarget.blur();
-              }
-            }}
-            onBlur={(e) => {
-              if (e.currentTarget.value !== title) renameDevice(device, e.currentTarget.value);
-              setEditing(false);
-            }} />
-          {meta}
+        // 原地改名：系统图标留在原处（行不跳动），时间那一行临时换成操作提示
+        <div className="device-open editing">
+          <span className="avatar"><OsIcon os={device.os} size={19} /></span>
+          <span className="device-meta">
+            <input className="device-rename" autoFocus defaultValue={title} maxLength={60} aria-label={t("devices.rename")}
+              onFocus={(e) => e.currentTarget.select()}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                if (e.key === "Escape") e.currentTarget.value = title;
+                if (e.key === "Escape" || e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              onBlur={(e) => {
+                if (e.currentTarget.value !== title) renameDevice(device, e.currentTarget.value);
+                setEditing(false);
+              }} />
+            <span className="device-sub">{t("devices.renameHint")}</span>
+          </span>
         </div>
       ) : (
         <>
