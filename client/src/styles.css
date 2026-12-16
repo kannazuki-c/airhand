@@ -1575,20 +1575,20 @@ dialog::backdrop {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   padding: 12px 8px;
   border-right: 1px solid var(--border);
   overflow-y: auto;
 }
+/* "返回"和下面的菜单项一样宽、一样高，整行都能点 */
 .settings-back {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  height: 32px;
-  padding: 0 8px;
-  margin-bottom: 8px;
-  border-radius: var(--r-sm);
+  gap: 9px;
+  height: 34px;
+  padding: 0 9px;
+  margin-bottom: 6px;
+  border-radius: var(--r);
   font-size: 13px;
   color: var(--text-2);
 }
