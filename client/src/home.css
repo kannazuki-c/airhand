@@ -255,6 +255,60 @@
   letter-spacing: 0;
 }
 .code-entry input::placeholder, .device-search input::placeholder { color: var(--text-3); opacity: 1; }
+
+/* 控制码：六个格子，三个一组。外框去掉，焦点和出错画在格子上 */
+.code-entry.otp {
+  gap: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 0;
+}
+.code-entry.otp:focus-within { box-shadow: none; }
+.otp-field { position: relative; flex: 1; min-width: 0; }
+.otp-boxes { display: flex; gap: 8px; }
+.otp-box {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--border-2);
+  background: var(--surface);
+  font-size: 1.7rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  transition: border-color .15s, box-shadow .15s;
+}
+.otp-box:nth-child(4) { margin-inline-start: 10px; }
+.code-entry.otp:focus-within .otp-box.next {
+  border-color: var(--primary-text);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+/* 空格子里一闪一闪的竖线（填满了就不画） */
+.code-entry.otp:focus-within .otp-box.next:not(.filled)::after {
+  content: "";
+  width: 2px;
+  height: 26px;
+  border-radius: 1px;
+  background: var(--primary-text);
+  animation: otp-caret 1s steps(1) infinite;
+}
+@keyframes otp-caret { 50% { opacity: 0; } }
+.code-entry.otp.invalid .otp-box { border-color: var(--bad); }
+.code-entry.otp.invalid:focus-within .otp-box.next { box-shadow: 0 0 0 3px var(--bad-soft); }
+.code-entry.otp.invalid { box-shadow: none; }
+.code-entry.otp input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: text;
+}
+.code-entry.otp .paste-btn { min-height: 40px; }
 .paste-btn, .copy-action {
   display: inline-flex;
   align-items: center;

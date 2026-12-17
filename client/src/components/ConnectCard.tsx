@@ -112,6 +112,14 @@ function ResolutionFields() {
   );
 }
 
+/** 六格输入：光标总在最后，删除、继续输入都接着最后一格 */
+function toEnd(input: HTMLInputElement) {
+  requestAnimationFrame(() => {
+    const n = input.value.length;
+    if (input.selectionStart === input.selectionEnd) input.setSelectionRange(n, n);
+  });
+}
+
 export function ConnectCard() {
   const t = useT();
   const { code, preset, mode, pairing, busy, error } = useStore((s) => s.draft);
@@ -244,10 +252,21 @@ export function ConnectCard() {
             <label htmlFor="connect-code">{t("connect.code")}</label>
             {known && <span className="field-known ellipsis">{t("devices.known", { name: deviceTitle(known) })}</span>}
           </div>
-          <div className={`code-entry ${invalidCode ? "invalid" : ""}`}>
+          <div className={`code-entry otp ${invalidCode ? "invalid" : ""}`}>
+            {/* 六个格子只是显示；真正的输入框透明地盖在上面，粘贴、清空、校验和以前一样 */}
+            <div className="otp-field">
+              <div className="otp-boxes" aria-hidden>
+                {Array.from({ length: 6 }, (_, i) => (
+                  <span key={i} className={`otp-box ${i < code.length ? "filled" : ""} ${i === Math.min(code.length, 5) ? "next" : ""}`}>
+                    {code[i] ?? ""}
+                  </span>
+                ))}
+              </div>
             <input id="connect-code" ref={codeInput} name="code" type="text" inputMode="numeric" autoComplete="off"
               required maxLength={6} spellCheck={false} enterKeyHint="go" value={code} disabled={busy}
               placeholder={t("connect.placeholder")} aria-invalid={invalidCode}
+              onFocus={(e) => toEnd(e.currentTarget)}
+              onClick={(e) => toEnd(e.currentTarget)}
               aria-describedby={feedback ? "code-feedback" : showError && !pairingProblem ? "connect-error" : undefined}
               onPaste={(e) => {
                 e.preventDefault();
@@ -258,6 +277,7 @@ export function ConnectCard() {
                 const next = codeDigits(e.currentTarget.value);
                 if (next !== code || feedback) changeCode(next);
               }} />
+            </div>
             {code ? (
               <button type="button" className="icon-btn" disabled={busy} title={t("connect.clear")} aria-label={t("connect.clear")}
                 onClick={() => {
