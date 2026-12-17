@@ -37,6 +37,7 @@
 // 放开之后：自动模式到下一次点击之前不再自动锁定，游戏模式点一下画面重新锁定。
 //
 // Ctrl+Alt+Shift+M：进入 / 退出游戏模式（退出时回到之前的自动或桌面模式）。
+// Ctrl+Alt+Shift+V：切换仅观看 / 恢复控制（仅观看时也认，见 onViewOnlyShortcut）。
 //
 // 同时看对方的好几个显示器（多屏）时，画面是几个 canvas 拼在一起的：事件挂在包着它们的元素上，绝对坐标是指针所在
 // （落在缝里时是最近）的那一路画面上的位置，带着第几路（见 screens.ts 的 hitTest）。
@@ -94,6 +95,11 @@ export function physicalCode(e: KeyboardEvent): string {
 /** 进入 / 退出游戏模式的快捷键：Ctrl+Alt+Shift+M */
 export function isLockShortcut(e: KeyboardEvent): boolean {
   return e.code === "KeyM" && e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey;
+}
+
+/** 切换仅观看 / 恢复控制的快捷键：Ctrl+Alt+Shift+V */
+export function isViewOnlyShortcut(e: KeyboardEvent): boolean {
+  return e.code === "KeyV" && e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey;
 }
 
 type Lockable = HTMLElement & { requestPointerLock(options?: { unadjustedMovement?: boolean }): Promise<void> | void };
@@ -177,6 +183,8 @@ export class RemoteInput {
   onPaste: ((e: ClipboardEvent) => void) | null = null;
   /** 让对方释放了所有按键（对方也把手柄放回了原位）：会话据此把手柄现在的样子重新发一遍（见 gamepad.ts） */
   onReleaseAll: (() => void) | null = null;
+  /** Ctrl+Alt+Shift+V：切换仅观看 / 恢复控制。不设置时这几个键照常发给对方 */
+  onViewOnlyShortcut: (() => void) | null = null;
 
   /** `locate`：指针在第几路画面上（多屏）；不给就是整个元素都是第 0 路画面 */
   constructor(canvas: HTMLElement, connected: () => boolean, send: (events: InputEvent[]) => void, locate?: Locate) {
@@ -604,6 +612,20 @@ export class RemoteInput {
     }, { passive: false });
     on("paste", e => { if (this._interactive) this.onPaste?.(e); });
     on("keydown", e => {
+      // 切换仅观看：不用碰鼠标（移到工具栏会带动对方的指针）。控制时先让对方松开已经按下的
+      // Ctrl、Alt、Shift，马上发出去，切过去之后就发不了了
+      if (this.onViewOnlyShortcut && isViewOnlyShortcut(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+        if (this._interactive) {
+          this.releaseAll();
+          this.flush();
+        }
+        this.swallowed.add(physicalCode(e));
+        this.onViewOnlyShortcut();
+        return;
+      }
       // 本地按下的键可能在恢复控制后才松开（例如 Esc 结束标注）。
       if (!this._interactive) {
         this.swallowed.add(physicalCode(e));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RemoteInput, isLockShortcut, physicalCode } from "../src/lib/input.ts";
+import { RemoteInput, isLockShortcut, isViewOnlyShortcut, physicalCode } from "../src/lib/input.ts";
 
 /** 记下注册的事件处理函数，测试里直接调用 */
 function fakeCanvas() {
@@ -502,6 +502,49 @@ test("Ctrl+Alt+Shift+M 进入 / 退出游戏模式（退出时回到之前的模
   // 会话刚建好时用记着的模式：不算换，不通知
   input.setMode("game", false);
   assert.deepEqual(modes, ["desktop", "game", "desktop"]);
+  input.dispose();
+});
+
+test("Ctrl+Alt+Shift+V 切换仅观看：控制时先让对方松开已按下的修饰键并马上发出，仅观看时也认，快捷键本身不发", () => {
+  const batches: any[][] = [];
+  const { canvas, fire } = fakeCanvas();
+  let viewOnly = false;
+  const input = new RemoteInput(canvas, () => !viewOnly, events => batches.push(events));
+  const toggles: boolean[] = [];
+  input.onViewOnlyShortcut = () => {
+    viewOnly = !viewOnly;
+    toggles.push(viewOnly);
+    input.interactive = !viewOnly;
+    input.reset();
+  };
+  input.interactive = true;
+  const VIEW = { code: "KeyV", ctrlKey: true, altKey: true, shiftKey: true, metaKey: false, repeat: false };
+  assert.ok(isViewOnlyShortcut(VIEW as KeyboardEvent));
+  assert.ok(!isViewOnlyShortcut({ ...VIEW, metaKey: true } as KeyboardEvent));
+  fire("keydown", { code: "ControlLeft", key: "Control", repeat: false });
+  fire("keydown", VIEW);
+  // 同步发出：切到仅观看之后就发不了了
+  assert.deepEqual(batches.flat().map((e) => e.type === "key" ? `${e.code}:${e.down}` : e.type), ["ControlLeft:true", "releaseAll"]);
+  assert.deepEqual(toggles, [true]);
+  fire("keyup", VIEW);
+  fire("keydown", { ...VIEW, repeat: true });
+  assert.deepEqual(toggles, [true]);
+  // 仅观看时按：恢复控制，什么也不发
+  const sent = batches.length;
+  fire("keydown", VIEW);
+  assert.deepEqual(toggles, [true, false]);
+  assert.equal(batches.length, sent);
+  input.dispose();
+});
+
+test("没设置切换仅观看时，Ctrl+Alt+Shift+V 照常发给对方", async () => {
+  const batches: any[][] = [];
+  const { canvas, fire } = fakeCanvas();
+  const input = new RemoteInput(canvas, () => true, events => batches.push(events));
+  input.interactive = true;
+  fire("keydown", { code: "KeyV", ctrlKey: true, altKey: true, shiftKey: true, metaKey: false, repeat: false });
+  await Promise.resolve();
+  assert.deepEqual(batches.flat(), [{ type: "key", code: "KeyV", down: true }]);
   input.dispose();
 });
 
