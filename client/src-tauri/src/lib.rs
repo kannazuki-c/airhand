@@ -182,6 +182,18 @@ impl Hosting {
         }
     }
 
+    /// 设置 → 本机里切换"允许语音通话"（Windows，见 `host::call`）
+    #[cfg(windows)]
+    fn set_voice_call(&self, hub: &StatusHub, on: bool) {
+        match self {
+            Hosting::InProcess(_) => {
+                let hub = hub.clone();
+                std::thread::spawn(move || host::set_voice_call(&hub, on));
+            }
+            Hosting::Service(link) => link.send(winsvc::ipc::ToAgent::SetVoiceCall { on }),
+        }
+    }
+
     /// 菜单里切换"不自动睡眠"（macOS，见 `host::power`）。`hub`：本进程里的被控端用的状态（就是托盘的）
     fn set_prevent_sleep(&self, hub: &StatusHub, on: bool) {
         match self {
@@ -505,6 +517,10 @@ enum Action {
     SetAudioExclude {
         app: Option<String>,
     },
+    /// 允许语音通话（Windows）
+    SetVoiceCall {
+        on: bool,
+    },
     SetViewOnly {
         on: bool,
     },
@@ -622,6 +638,14 @@ fn do_action(app: &AppHandle, action: Action) {
         }
         #[cfg(not(windows))]
         Action::SetAudioExclude { .. } => {}
+        #[cfg(windows)]
+        Action::SetVoiceCall { on } => {
+            if let Some(h) = &state.services.lock().unwrap().host {
+                h.set_voice_call(&state.hub, on);
+            }
+        }
+        #[cfg(not(windows))]
+        Action::SetVoiceCall { .. } => {}
         #[cfg(target_os = "linux")]
         Action::SetWaylandMode { mode } => {
             if state.services.lock().unwrap().host.is_some() && host::wayland::active() {

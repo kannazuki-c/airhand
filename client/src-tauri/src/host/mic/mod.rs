@@ -49,7 +49,7 @@ const MAX: usize = AUDIO_SAMPLE_RATE as usize / 1000 * 200;
 /// 连着丢了不超过这么多包时用 Opus 的丢包补偿补上；丢得更多就不补了（补出来的也只是噪音）
 const MAX_CONCEAL: u32 = 3;
 /// 读任务交给播放线程的包最多排这么多个（约 640 ms），播放线程跟不上（几乎不会）就丢
-const QUEUE: usize = 32;
+pub(crate) const QUEUE: usize = 32;
 /// 打不开设备时隔这么久再试
 const REOPEN: Duration = Duration::from_secs(1);
 /// 设备在准备（在等系统发布录音设备）时隔这么久再看，准备好了马上开始
@@ -64,14 +64,27 @@ pub type Status = (MicState, Option<String>);
 // ───────────────────────────── 会话的入口 ─────────────────────────────
 
 /// 读任务交过来的声音包放进这里（[`MicSink`]）：会话一开始就有，打开了麦克风（有 [`MicLease`]）才交给播放线程，
-/// 否则丢掉
+/// 否则丢掉。这个会话在语音通话（见 `host::call`）时交给通话的播放线程（放到本机的输出上），不进虚拟麦克风
 #[derive(Default)]
 pub struct MicInput {
     tx: Mutex<Option<SyncSender<Vec<u8>>>>,
+    call: Mutex<Option<SyncSender<Vec<u8>>>>,
+}
+
+impl MicInput {
+    /// 开始 / 结束通话：之后的声音包交给 `tx`（`None`：回到虚拟麦克风）
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn set_call(&self, tx: Option<SyncSender<Vec<u8>>>) {
+        *self.call.lock().unwrap() = tx;
+    }
 }
 
 impl MicSink for MicInput {
     fn packet(&self, packet: Vec<u8>) {
+        if let Some(tx) = &*self.call.lock().unwrap() {
+            let _ = tx.try_send(packet);
+            return;
+        }
         if let Some(tx) = &*self.tx.lock().unwrap() {
             let _ = tx.try_send(packet);
         }
@@ -323,8 +336,8 @@ impl Drop for MicLease {
 
 // ───────────────────────────── 播放 ─────────────────────────────
 
-/// 采样的格式
-#[cfg_attr(not(test), allow(dead_code))] // Windows writes 16-bit PCM, macOS and Linux float.
+/// 采样的格式（Windows 的虚拟麦克风写 16 位，通话放到输出上、macOS 和 Linux 写 float）
+#[cfg_attr(not(any(test, windows)), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Sample {
     F32,
@@ -497,16 +510,16 @@ pub(crate) trait Output {
     fn write(&mut self, frames: usize, fill: &mut dyn FnMut(&mut [u8])) -> Result<()>;
 }
 
-/// 打开播放端：`Ok(Err(status))` 是现在还打不开（缺驱动、设备还在准备……），`status` 告诉控制端为什么；
+/// 播放线程：收包、打开设备（打不开隔一会儿再试）、往设备里写，直到 `stop` 或者会话放开了麦克风。
+/// 虚拟麦克风和语音通话（放到本机的输出上，见 `host::call`）都用它。
+///
+/// `open` 打开播放端：`Ok(Err(status))` 是现在还打不开（缺驱动、设备还在准备……），`status` 告诉控制端为什么；
 /// `Err` 是出错了（`Failed`）。过一会儿都再试
-pub(crate) type Opener = fn() -> Result<Result<Box<dyn Output>, Status>>;
-
-/// 播放线程：收包、打开设备（打不开隔一会儿再试）、往设备里写，直到 `stop` 或者会话放开了麦克风
 pub(crate) fn render(
     rx: Receiver<Vec<u8>>,
     stop: &AtomicBool,
     status: &watch::Sender<Status>,
-    open: Opener,
+    open: impl Fn() -> Result<Result<Box<dyn Output>, Status>>,
 ) {
     let set = |s: Status| {
         status.send_if_modified(|now| {

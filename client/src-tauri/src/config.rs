@@ -201,6 +201,10 @@ pub struct Settings {
     /// 模板里没有它：在设置 → 本机里选时写入
     #[cfg(windows)]
     pub audio_exclude: Option<String>,
+    /// 允许语音通话（`voice_call`，Windows 被控端，见 `host::call`）：通话时要录这台电脑的麦克风，默认不允许。
+    /// 模板里没有它：在设置 → 本机里切换时写入（[`save_voice_call`]，马上生效）
+    #[cfg(windows)]
+    pub voice_call: bool,
     /// 远程控制结束后锁屏（`lock_on_end`，被控端，见 `host::ending`）。模板里没有它：在设置 → 本机里切换时写入
     /// （[`save_lock_on_end`]，马上生效，不用重新启动）
     pub lock_on_end: bool,
@@ -258,6 +262,8 @@ impl Default for Settings {
             virtual_display_gpu: None,
             #[cfg(windows)]
             audio_exclude: None,
+            #[cfg(windows)]
+            voice_call: false,
             lock_on_end: false,
             remote_terminal: true,
             host_view_only: false,
@@ -411,6 +417,10 @@ fn parse(text: &str) -> Result<Settings> {
         } else {
             warn!("config.toml: audio_exclude {v:?} isn't a program file name, ignoring it");
         }
+    }
+    #[cfg(windows)]
+    if let Some(v) = doc.get("voice_call").and_then(|v| v.as_bool()) {
+        s.voice_call = v;
     }
     if let Some(v) = doc.get("lock_on_end").and_then(|v| v.as_bool()) {
         s.lock_on_end = v;
@@ -1008,6 +1018,10 @@ fn regenerate(before: Option<&str>) -> Result<DocumentMut> {
     if let Some(app) = old.get("audio_exclude").and_then(Item::as_str) {
         put_audio_exclude(&mut doc, Some(app));
     }
+    #[cfg(windows)]
+    if let Some(on) = old.get("voice_call").and_then(Item::as_bool) {
+        put_voice_call(&mut doc, on);
+    }
     if let Some(on) = old.get("prevent_sleep").and_then(Item::as_bool) {
         put_prevent_sleep(&mut doc, on);
     }
@@ -1428,6 +1442,26 @@ fn put_audio_exclude(doc: &mut DocumentMut, app: Option<&str>) {
             )
         }),
     }
+}
+
+/// 保存"允许语音通话"（设置 → 本机里切换的）
+#[cfg(windows)]
+pub fn save_voice_call(on: bool) -> Result<()> {
+    edit(|doc| {
+        put_voice_call(doc, on);
+        Ok(())
+    })
+}
+
+/// 写入 `voice_call`（模板里没有：默认不允许。加上时带一段说明）
+#[cfg(windows)]
+fn put_voice_call(doc: &mut DocumentMut, on: bool) {
+    put_setting(doc, "voice_call", toml_edit::value(on), || {
+        tr!(
+            "# 允许语音通话：控制端可以在远程会话里直接和这台电脑通话，通话期间会录这台电脑的麦克风，只发给通话的控制端。在设置 → 本机里切换时记下\n",
+            "# Allow voice calls: the controller can talk with this computer inside the remote session; during a call this computer's microphone is recorded and sent only to that controller. Saved when you switch it in Settings → This device\n"
+        )
+    });
 }
 
 /// 同一次写入更新权限和自动开启，改防窥方式不经过这里。
@@ -2282,6 +2316,21 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[test]
+    fn voice_call_is_off_by_default_and_survives_regeneration() {
+        let mut doc = regenerate(None).unwrap();
+        assert!(!doc.to_string().contains("voice_call"));
+        assert!(!parse(&doc.to_string()).unwrap().voice_call);
+        put_voice_call(&mut doc, true);
+        let again = regenerate(Some(&doc.to_string())).unwrap();
+        assert!(parse(&again.to_string()).unwrap().voice_call);
+        let mut again = again;
+        put_voice_call(&mut again, false);
+        let text = again.to_string();
+        assert_eq!(text.matches("voice_call = ").count(), 1);
+        assert!(!parse(&text).unwrap().voice_call);
+    }
+
     #[cfg(windows)]
     #[test]
     fn audio_exclude_is_optional_and_survives_regeneration() {
@@ -2296,6 +2345,7 @@ mod tests {
         assert_eq!(parse("audio_exclude = \"C:\\\\x.exe\"").unwrap().audio_exclude, None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn virtual_display_gpu_is_optional() {
         assert_eq!(parse(&template()).unwrap().virtual_display_gpu, None);

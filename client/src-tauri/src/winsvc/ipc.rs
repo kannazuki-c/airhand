@@ -130,6 +130,10 @@ pub enum ToAgent {
     SetAudioExclude {
         app: Option<String>,
     },
+    /// 设置 → 本机里的"允许语音通话"（见 `crate::host::call`）：写进 config.toml，马上生效
+    SetVoiceCall {
+        on: bool,
+    },
     SetViewOnly {
         on: bool,
     },
@@ -401,6 +405,11 @@ async fn handle(msg: ToAgent, agent: &Agent, hub: &StatusHub) -> Option<FromAgen
             let hub = hub.clone();
             let _ =
                 tokio::task::spawn_blocking(move || crate::host::set_audio_exclude(&hub, app)).await;
+        }
+        ToAgent::SetVoiceCall { on } => {
+            let hub = hub.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || crate::host::set_voice_call(&hub, on)).await;
         }
         ToAgent::ReadTerminal { number, offset } => {
             return Some(FromAgent::Terminal {

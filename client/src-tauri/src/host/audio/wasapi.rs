@@ -27,10 +27,10 @@ const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa0
 const SPEAKER_FRONT_LEFT: u32 = 0x1;
 const SPEAKER_FRONT_RIGHT: u32 = 0x2;
 
-struct Com;
+pub(crate) struct Com;
 
 impl Com {
-    fn init() -> Result<Self> {
+    pub(crate) fn init() -> Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
         Ok(Self)
     }
@@ -206,7 +206,7 @@ impl Loopback {
             let (client, conv) = if let Some((mode, pid)) = process {
                 (process_loopback(mode, pid)?, Converter::new(Format::native()))
             } else {
-                Self::endpoint(&device, auto_convert)?
+                endpoint(&device, auto_convert, AUDCLNT_STREAMFLAGS_LOOPBACK)?
             };
             let capture: IAudioCaptureClient = client.GetService()?;
             client.Start()?;
@@ -231,93 +231,11 @@ impl Loopback {
         }
     }
 
-    fn endpoint(device: &IMMDevice, auto_convert: bool) -> Result<(IAudioClient, Converter)> {
-        unsafe {
-            let want = float_stereo(AUDIO_SAMPLE_RATE);
-            let want_ptr = (&raw const want).cast::<WAVEFORMATEX>();
-            let flags = AUDCLNT_STREAMFLAGS_LOOPBACK;
-            let auto = flags
-                | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-                | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-            let init = if auto_convert {
-                client.Initialize(
-                    AUDCLNT_SHAREMODE_SHARED,
-                    auto,
-                    BUFFER_HNS,
-                    0,
-                    want_ptr,
-                    None,
-                )
-            } else {
-                Err(windows::core::Error::empty())
-            };
-            match init {
-                Ok(()) => Ok((client, Converter::new(Format::native()))),
-                Err(e) => {
-                    tracing::debug!(
-                        "system format conversion unavailable ({e}), using the device mix format"
-                    );
-                    // 初始化失败后这个 IAudioClient 不能再用，重新激活一个
-                    let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-                    let mix = client.GetMixFormat()?;
-                    let fmt = Format::parse(mix);
-                    let init = client.Initialize(
-                        AUDCLNT_SHAREMODE_SHARED,
-                        flags,
-                        BUFFER_HNS,
-                        0,
-                        mix,
-                        None,
-                    );
-                    CoTaskMemFree(Some(mix as *const _));
-                    let fmt = fmt?;
-                    init.context("can't initialize audio capture")?;
-                    Ok((client, Converter::new(fmt)))
-                }
-            }
-        }
-    }
-
     /// 读出当前已采集的全部数据（48 kHz 立体声交错 float），追加到 `out`。没有数据时立即返回。
     ///
     /// 返回追加的第一个采样的采集时间（系统给出的 QPC 时间戳；不可用时为 `None`）。
     pub fn read(&mut self, out: &mut Vec<f32>) -> Result<Option<Instant>> {
-        let base = out.len();
-        let mut first: Option<Instant> = None;
-        unsafe {
-            loop {
-                let n = self.capture.GetNextPacketSize()?;
-                if n == 0 {
-                    return Ok(first);
-                }
-                let mut data = std::ptr::null_mut();
-                let mut frames = 0u32;
-                let mut flags = 0u32;
-                let mut qpc = 0u64;
-                self.capture
-                    .GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))?;
-                // 用这一包的时间戳倒推本次读取的起点（前面的包可能没有可用的时间戳）
-                if first.is_none() && flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0 {
-                    let before = Duration::from_secs_f64(
-                        (out.len() - base) as f64 / 2.0 / AUDIO_SAMPLE_RATE as f64,
-                    );
-                    first =
-                        crate::host::clock::from_qpc_100ns(qpc).and_then(|t| t.checked_sub(before));
-                }
-                let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null();
-                let bytes = if silent {
-                    None
-                } else {
-                    Some(std::slice::from_raw_parts(
-                        data,
-                        frames as usize * self.conv.fmt.block_align,
-                    ))
-                };
-                self.conv.push(bytes, frames as usize, out);
-                self.capture.ReleaseBuffer(frames)?;
-            }
-        }
+        read_packets(&self.capture, &mut self.conv, out)
     }
 
     /// 默认输出设备是否已经换了（或者没了）。
@@ -339,7 +257,186 @@ impl Drop for Loopback {
     }
 }
 
-fn device_id(device: &IMMDevice) -> Result<String> {
+/// 打开一个采集流（`flags`：环回采集是 `AUDCLNT_STREAMFLAGS_LOOPBACK`，录音设备是 0）：优先让系统换成 48 kHz 立体声 float，
+/// 不行就按设备的混音格式录、自己换（`auto_convert=false` 时直接这样，测试兜底路径用）
+fn endpoint(
+    device: &IMMDevice,
+    auto_convert: bool,
+    flags: u32,
+) -> Result<(IAudioClient, Converter)> {
+    unsafe {
+        let want = float_stereo(AUDIO_SAMPLE_RATE);
+        let want_ptr = (&raw const want).cast::<WAVEFORMATEX>();
+        let auto =
+            flags | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+        let init = if auto_convert {
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                auto,
+                BUFFER_HNS,
+                0,
+                want_ptr,
+                None,
+            )
+        } else {
+            Err(windows::core::Error::empty())
+        };
+        match init {
+            Ok(()) => Ok((client, Converter::new(Format::native()))),
+            Err(e) => {
+                tracing::debug!(
+                    "system format conversion unavailable ({e}), using the device mix format"
+                );
+                // 初始化失败后这个 IAudioClient 不能再用，重新激活一个
+                let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+                let mix = client.GetMixFormat()?;
+                let fmt = Format::parse(mix);
+                let init =
+                    client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_HNS, 0, mix, None);
+                CoTaskMemFree(Some(mix as *const _));
+                let fmt = fmt?;
+                init.context("can't initialize audio capture")?;
+                Ok((client, Converter::new(fmt)))
+            }
+        }
+    }
+}
+
+/// 读出采集流里已经有的全部数据（换成 48 kHz 立体声交错 float），追加到 `out`。没有数据时立即返回。
+/// 返回追加的第一个采样的采集时间（系统给出的 QPC 时间戳；不可用时为 `None`）
+fn read_packets(
+    capture: &IAudioCaptureClient,
+    conv: &mut Converter,
+    out: &mut Vec<f32>,
+) -> Result<Option<Instant>> {
+    let base = out.len();
+    let mut first: Option<Instant> = None;
+    unsafe {
+        loop {
+            let n = capture.GetNextPacketSize()?;
+            if n == 0 {
+                return Ok(first);
+            }
+            let mut data = std::ptr::null_mut();
+            let mut frames = 0u32;
+            let mut flags = 0u32;
+            let mut qpc = 0u64;
+            capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut qpc))?;
+            // 用这一包的时间戳倒推本次读取的起点（前面的包可能没有可用的时间戳）
+            if first.is_none() && flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0 {
+                let before = Duration::from_secs_f64(
+                    (out.len() - base) as f64 / 2.0 / AUDIO_SAMPLE_RATE as f64,
+                );
+                first = crate::host::clock::from_qpc_100ns(qpc).and_then(|t| t.checked_sub(before));
+            }
+            let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null();
+            let bytes = if silent {
+                None
+            } else {
+                Some(std::slice::from_raw_parts(
+                    data,
+                    frames as usize * conv.fmt.block_align,
+                ))
+            };
+            conv.push(bytes, frames as usize, out);
+            capture.ReleaseBuffer(frames)?;
+        }
+    }
+}
+
+/// 不让 Windows 因为这个流"像是通话"就压低别的声音（声音设置 → 通信 → 检测到通信活动时降低其它声音）
+pub(crate) fn opt_out_of_ducking(client: &IAudioClient) {
+    unsafe {
+        if let Ok(session) = client.GetService::<IAudioSessionControl>()
+            && let Ok(session) = session.cast::<IAudioSessionControl2>()
+        {
+            let _ = session.SetDuckingPreference(true);
+        }
+    }
+}
+
+/// 录音设备（语音通话时录本机的麦克风，见 `host::call`）：和环回一样换成 48 kHz 立体声 float
+pub(crate) struct Recording {
+    enumerator: IMMDeviceEnumerator,
+    device_id: String,
+    client: IAudioClient,
+    capture: IAudioCaptureClient,
+    conv: Converter,
+    _com: Com,
+}
+
+impl Recording {
+    /// 默认的通信录音设备（没单独设过的话就是默认录音设备）；是 `skip` 的（Airhand 自己的虚拟麦克风）就换默认录音设备，
+    /// 也是的话不录
+    pub(crate) fn open(skip: fn(&IMMDevice) -> bool) -> Result<Self> {
+        let com = Com::init()?;
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .context("can't create MMDeviceEnumerator")?;
+            let device = Self::choose(&enumerator, skip)?;
+            let device_id = device_id(&device)?;
+            let (client, conv) = endpoint(&device, true, 0)?;
+            opt_out_of_ducking(&client);
+            let capture: IAudioCaptureClient = client.GetService()?;
+            client.Start()?;
+            tracing::info!(
+                rate = conv.fmt.rate,
+                channels = conv.fmt.channels,
+                device = device_id,
+                "microphone opened"
+            );
+            Ok(Self {
+                enumerator,
+                device_id,
+                client,
+                capture,
+                conv,
+                _com: com,
+            })
+        }
+    }
+
+    unsafe fn choose(en: &IMMDeviceEnumerator, skip: fn(&IMMDevice) -> bool) -> Result<IMMDevice> {
+        let mut found = false;
+        for role in [eCommunications, eConsole] {
+            if let Ok(d) = unsafe { en.GetDefaultAudioEndpoint(eCapture, role) } {
+                found = true;
+                if !skip(&d) {
+                    return Ok(d);
+                }
+            }
+        }
+        if found {
+            bail!("the default microphone is Airhand's virtual microphone");
+        }
+        bail!("no microphone")
+    }
+
+    /// 读出已经录到的（48 kHz 立体声交错 float），追加到 `out`
+    pub(crate) fn read(&mut self, out: &mut Vec<f32>) -> Result<()> {
+        read_packets(&self.capture, &mut self.conv, out).map(|_| ())
+    }
+
+    /// 现在该录的已经不是这个了（换了默认录音设备、没了）
+    pub(crate) fn device_changed(&self, skip: fn(&IMMDevice) -> bool) -> bool {
+        match unsafe { Self::choose(&self.enumerator, skip) } {
+            Ok(d) => device_id(&d).map_or(true, |id| id != self.device_id),
+            Err(_) => true,
+        }
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.client.Stop();
+        }
+    }
+}
+
+pub(crate) fn device_id(device: &IMMDevice) -> Result<String> {
     unsafe {
         let p = device.GetId()?;
         let id = p.to_string().unwrap_or_default();
@@ -348,7 +445,7 @@ fn device_id(device: &IMMDevice) -> Result<String> {
     }
 }
 
-fn float_stereo(rate: u32) -> WAVEFORMATEXTENSIBLE {
+pub(crate) fn float_stereo(rate: u32) -> WAVEFORMATEXTENSIBLE {
     WAVEFORMATEXTENSIBLE {
         Format: WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_EXTENSIBLE,

@@ -80,6 +80,16 @@ unsafe fn find_capture(en: &IMMDeviceEnumerator, name: &str) -> Result<Option<IM
     }
 }
 
+/// 这个录音设备是不是 Airhand 自己的虚拟麦克风（里面是控制端的声音：通话时不能录它，见 `host::call`）
+pub(crate) fn is_virtual_mic(device: &IMMDevice) -> bool {
+    unsafe {
+        device.OpenPropertyStore(STGM_READ).is_ok_and(|store| {
+            string_prop(&store, &PKEY_DEVICE_INTERFACE_FRIENDLY_NAME)
+                .is_some_and(|n| same_name(&n, super::usb::NAME))
+        })
+    }
+}
+
 /// `found` 是不是 `name`：Windows 给重名的设备加上"2- "这样的前缀
 fn same_name(found: &str, name: &str) -> bool {
     found == name

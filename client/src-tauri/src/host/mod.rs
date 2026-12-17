@@ -4,6 +4,7 @@ mod annotation;
 #[cfg(windows)]
 mod application;
 pub(crate) mod audio;
+pub(crate) mod call;
 pub(crate) mod camera;
 pub mod capture;
 pub(crate) mod clock;
@@ -150,6 +151,21 @@ pub(crate) fn set_audio_exclude(hub: &StatusHub, app: Option<String>) {
     hub.send_modify(|s| s.host.audio_exclude = Some(crate::status::AudioExclude { app }));
 }
 
+/// 设置 → 本机里切换"允许语音通话"（见 [`call`]）：写进 config.toml，马上生效（不允许了：正在进行的通话挂断）。
+/// 写不进去就不改。要写文件：不在主线程、异步任务里调用
+#[cfg(windows)]
+pub(crate) fn set_voice_call(hub: &StatusHub, on: bool) {
+    match config::save_voice_call(on) {
+        Ok(()) => {
+            call::set_allowed(on);
+            info!(on, "voice calls: changed");
+        }
+        Err(e) => warn!("can't change whether voice calls are allowed: {e:#}"),
+    }
+    let on = call::allowed();
+    hub.send_modify(|s| s.host.voice_call = Some(on));
+}
+
 /// 同时控制桌面的会话共用键鼠。只在创建新的一套时读取，不在改设置时插拔设备。
 #[cfg(windows)]
 static USB_KEYBOARD_MOUSE: std::sync::LazyLock<Mutex<bool>> =
@@ -256,6 +272,7 @@ impl HostService {
             .then(|| crate::status::AudioExclude { app: audio::exclude::current() });
         #[cfg(not(windows))]
         let audio_exclude = None;
+        let voice_call = call::supported().then(call::allowed);
         #[cfg(any(windows, target_os = "macos"))]
         let privacy_settings = Some(virtual_display::settings::current());
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -267,7 +284,8 @@ impl HostService {
                 || s.host.usb_keyboard_mouse != usb_keyboard_mouse
                 || s.host.virtual_display_gpu != virtual_display_gpu
                 || s.host.privacy_settings != privacy_settings
-                || s.host.audio_exclude != audio_exclude;
+                || s.host.audio_exclude != audio_exclude
+                || s.host.voice_call != voice_call;
             s.host.lock_on_end = lock_on_end;
             s.host.prevent_sleep = prevent_sleep;
             s.host.remote_terminal = remote_terminal;
@@ -275,6 +293,7 @@ impl HostService {
             s.host.virtual_display_gpu = virtual_display_gpu;
             s.host.privacy_settings = privacy_settings;
             s.host.audio_exclude = audio_exclude;
+            s.host.voice_call = voice_call;
             changed
         });
         let gate = DesktopGate::load(hub.clone());

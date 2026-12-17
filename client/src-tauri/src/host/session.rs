@@ -1,6 +1,6 @@
 //! 被控端的单个远控会话：桌面版的 [`Platform`]。协议层的事（Pong、失联检测、踢人时发 Bye、
 //! 画质设置的校验）在 [`airhand_link::host::serve`]，这里只管采集、编码、注入输入、剪贴板、声音、
-//! 控制端的麦克风（见 [`super::mic`]），以及定时检查权限和显示器有没有变化。
+//! 控制端的麦克风（见 [`super::mic`]）、语音通话（见 [`super::call`]），以及定时检查权限和显示器有没有变化。
 //!
 //! 控制端可以同时看好几个显示器（见 `airhand_proto::session` 的"多屏"）：每一路画面一条编码管线（[`Pipeline`]），
 //! 各自的在途控制和码率（[`Flows`]）；采集按显示器和别的会话共用（见 [`capture`]），光标整个会话一份
@@ -26,8 +26,8 @@ use airhand_link::host::{
 use airhand_proto::MAX_STREAMS;
 use airhand_proto::handshake::{ExtensionResolution, SessionMode};
 use airhand_proto::session::{
-    ByeReason, CameraState, DisplayInfo, ExtensionState, HostHello, HostMsg, InputEvent, MicState,
-    Notice, PrivacyState, QualitySettings, StreamView, stricter_short,
+    ByeReason, CallState, CameraState, DisplayInfo, ExtensionState, HostHello, HostMsg, InputEvent,
+    MicState, Notice, PrivacyState, QualitySettings, StreamView, stricter_short,
 };
 use anyhow::Result;
 use bytes::Bytes;
@@ -37,6 +37,7 @@ use tracing::{info, warn};
 
 use super::annotation::Annotations;
 use super::audio::{self, AudioSubscription};
+use super::call::{self, CallLease};
 use super::camera;
 use super::capture;
 use super::cursor::SharedCursor;
@@ -180,6 +181,14 @@ async fn awdl_due(tick: &mut Option<Interval>) {
 async fn mic_changed(mic: &mut Option<MicLease>) -> mic::Status {
     match mic {
         Some(m) => m.changed().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// 等到通话的状态可能变了；没在通话时一直等下去
+async fn call_changed(call: &mut Option<CallLease>) -> call::Status {
+    match call {
+        Some(c) => c.changed().await,
         None => std::future::pending().await,
     }
 }
@@ -343,6 +352,7 @@ struct Desktop {
     /// 缺少的系统权限（macOS），见 [`super::missing_permissions`]
     missing: (bool, bool),
     mic: Mic,
+    call: Call,
     camera: Option<camera::Camera>,
     /// 虚拟显示器：补屏、防窥（见 [`virtual_display`]）
     screens: Lease,
@@ -413,6 +423,18 @@ impl Mic {
     }
 }
 
+/// 语音通话（见 [`super::call`]）
+struct Call {
+    /// 这个会话在通话
+    lease: Option<CallLease>,
+    /// 告诉过控制端的状态（一样的不再发）；`None`：还没告诉过（仅观看的会话不说）
+    sent: Option<call::Status>,
+    /// 本机允不允许通话变了
+    allowed: watch::Receiver<bool>,
+    /// 通话的会话变了（别的会话挂断了：`Busy` 变成能通话）
+    owner: watch::Receiver<Option<u64>>,
+}
+
 /// 会话开始之后定时要做的事
 enum Tick {
     Clipboard,
@@ -428,6 +450,10 @@ enum Tick {
     Camera(CameraState),
     /// 别的会话放开了麦克风，或者该再找一次设备了
     MicCheck,
+    /// 通话打开了设备、打不开了……
+    Call(call::Status),
+    /// 本机允不允许通话、别的会话在不在通话变了
+    CallCheck,
     /// 防窥模式的状态变了
     Privacy,
     /// 该看看是不是走 Wi-Fi、AWDL 开着了（macOS）
@@ -491,6 +517,12 @@ impl Desktop {
                 owner: mic::owner_changed(),
                 tick: ticker(MIC_CHECK),
                 _session: MicSession::new(session_id),
+            },
+            call: Call {
+                lease: None,
+                sent: None,
+                allowed: call::allowed_changes(),
+                owner: call::owner_changes(),
             },
             privacy_changes: screens.privacy_changes(),
             display_changes: screens.display_changes(),
@@ -632,8 +664,12 @@ impl Desktop {
         Ok(())
     }
 
-    /// 控制端要开着麦克风：轮到这个会话了就打开，不然告诉它为什么开不了
+    /// 控制端要开着麦克风：轮到这个会话了就打开，不然告诉它为什么开不了。
+    /// 通话期间不打开：控制端的声音放到本机的输出上，不进虚拟麦克风
     fn open_mic(&mut self) -> Result<()> {
+        if self.call.lease.is_some() {
+            return Ok(());
+        }
         let status = match mic::open(self.session_id, &self.mic.input) {
             Ok(lease) => {
                 let s = lease.status();
@@ -643,6 +679,34 @@ impl Desktop {
             Err(state) => (state, None),
         };
         self.send_mic(status)
+    }
+
+    /// 现在告诉控制端的通话状态
+    fn call_status(&self) -> call::Status {
+        match &self.call.lease {
+            Some(c) => c.status(),
+            None => (call::state(self.session_id), None),
+        }
+    }
+
+    /// 告诉控制端通话现在怎么样（`force`：一样也说，回应控制端的请求）
+    fn send_call(&mut self, status: call::Status, force: bool) -> Result<()> {
+        if !force && self.call.sent.as_ref() == Some(&status) {
+            return Ok(());
+        }
+        let (state, detail) = status.clone();
+        info!(session_id = self.session_id, ?state, ?detail, "voice call");
+        self.out.send(&HostMsg::Call { state, detail })?;
+        self.call.sent = Some(status);
+        Ok(())
+    }
+
+    /// 挂断（控制端挂断、本机不允许了）：控制端还开着麦克风的话回到虚拟麦克风
+    fn end_call(&mut self) -> Result<()> {
+        if self.call.lease.take().is_some() && self.mic.wanted && self.injector.is_some() {
+            self.open_mic()?;
+        }
+        Ok(())
     }
 
     /// 第 `stream` 路画面的画质：画质设置，短边上限和这一路按显示的大小要的取较严的
@@ -803,7 +867,7 @@ impl Desktop {
     }
 
     fn subscribe_audio(&mut self) -> Result<()> {
-        let s = audio::subscribe(self.audio.clone());
+        let s = audio::subscribe(self.session_id, self.audio.clone());
         // 别的会话已经在采集、并且正打不开：马上告诉这个控制端
         if let Some(detail) = s.failure() {
             self.out.send(&notice(Notice::AudioFailed { detail }))?;
@@ -864,6 +928,10 @@ impl Desktop {
         self.offer_camera()?;
         let status = mic::probe(self.session_id).await;
         self.send_mic(status)?;
+        // 能控制了（会话开始、从仅观看切回来）：控制端等着这个才显示通话按钮
+        if self.extension.is_none() {
+            self.send_call(self.call_status(), true)?;
+        }
         if self.extension.is_none() {
             self.send_display_status(self.screens.extension(false))?;
         }
@@ -902,6 +970,14 @@ impl Desktop {
             self.camera = None;
             self.mic.lease = None;
             self.mic.sent = None;
+            // 仅观看不能通话：挂断，告诉控制端（它在通话的话就结束了）
+            self.call.lease = None;
+            if self.call.sent.take().is_some() {
+                self.out.send(&HostMsg::Call {
+                    state: CallState::NotAllowed,
+                    detail: None,
+                })?;
+            }
             self.gamepads = Gamepads::new(self.controller, self.session_id, self.out.clone());
             gamepad::ended(self.session_id, true);
             self.gamepad_sent = None;
@@ -1163,6 +1239,34 @@ impl Platform for Desktop {
             Request::Input(_) if self.extension.is_some() && self.view.is_empty() => {}
             // 只有 ScreenCast 的会话只能看，手柄和麦克风也不能用来操作本机。
             Request::Input(_) | Request::Mic(_) if self.injector.is_none() => {}
+            // 仅观看、扩展屏、还没能控制的会话不能通话
+            Request::Call(on)
+                if self.injector.is_none() || self.view_only || self.extension.is_some() =>
+            {
+                if on {
+                    self.out.send(&HostMsg::Call {
+                        state: CallState::NotAllowed,
+                        detail: None,
+                    })?;
+                }
+            }
+            Request::Call(true) => {
+                if self.call.lease.is_none() {
+                    match call::start(self.session_id, &self.mic.input) {
+                        Ok(lease) => {
+                            // 控制端的声音改放到本机的输出上：放开虚拟麦克风（别的会话能用了）
+                            self.mic.lease = None;
+                            self.call.lease = Some(lease);
+                        }
+                        Err(state) => return self.send_call((state, None), true),
+                    }
+                }
+                self.send_call(self.call_status(), true)?;
+            }
+            Request::Call(false) => {
+                self.end_call()?;
+                self.send_call(self.call_status(), true)?;
+            }
             Request::Camera(_) | Request::CameraFrame { .. }
                 if self.injector.is_none() || self.view_only || self.extension.is_some() => {}
             Request::Camera(0) => self.camera = None,
@@ -1295,6 +1399,8 @@ impl Platform for Desktop {
             }
             // 终端会话的请求由会话自己处理（见 airhand_link::host::terminal），到不了这里
             Request::Terminal(_) | Request::Application(_) => {}
+            // 通话中：声音交给通话（见 MicInput），虚拟麦克风不动；挂断之后还开着的话回到虚拟麦克风
+            Request::Mic(enabled) if self.call.lease.is_some() => self.mic.wanted = enabled,
             Request::Mic(enabled) => {
                 self.mic.wanted = enabled;
                 if enabled && self.mic.lease.is_none() {
@@ -1328,9 +1434,13 @@ impl Platform for Desktop {
             _ = self.display_tick.tick() => Tick::Displays,
             status = mic_changed(&mut self.mic.lease) => Tick::Mic(status),
             state = camera::changed(&mut self.camera) => Tick::Camera(state),
-            // 只关心别的会话放开了麦克风：自己打开、放开的时候不在等
-            _ = self.mic.owner.changed(), if !self.view_only && self.mic.waiting() => Tick::MicCheck,
-            _ = self.mic.tick.tick(), if self.mic.missing() => Tick::MicCheck,
+            // 只关心别的会话放开了麦克风：自己打开、放开的时候不在等。通话期间不用虚拟麦克风
+            _ = self.mic.owner.changed(), if !self.view_only && self.call.lease.is_none() && self.mic.waiting() => Tick::MicCheck,
+            _ = self.mic.tick.tick(), if self.call.lease.is_none() && self.mic.missing() => Tick::MicCheck,
+            status = call_changed(&mut self.call.lease) => Tick::Call(status),
+            // 告诉过控制端通话状态的（能控制的会话）才跟着变
+            Ok(()) = self.call.allowed.changed(), if self.call.sent.is_some() => Tick::CallCheck,
+            Ok(()) = self.call.owner.changed(), if self.call.sent.is_some() && self.call.lease.is_none() => Tick::CallCheck,
             _ = self.privacy_changes.changed(), if self.identity.is_none() && !self.view_only && self.extension.is_none() => Tick::Privacy,
             // 虚拟显示器改了显示设置：马上重新列出显示器，不等定时检查
             _ = self.display_changes.changed() => Tick::Displays,
@@ -1473,6 +1583,14 @@ impl Platform for Desktop {
                     self.out.send(&notice(Notice::Awdl { active }))?;
                 }
             }
+            Tick::Call(status) => self.send_call(status, false)?,
+            // 本机不允许了：挂断。别的会话挂断了：能通话了
+            Tick::CallCheck => {
+                if !call::allowed() {
+                    self.end_call()?;
+                }
+                self.send_call(self.call_status(), false)?;
+            }
             // 能用了的话：控制端一直想开着就打开，不然告诉它现在能开了
             Tick::MicCheck => {
                 if self.mic.wanted {
@@ -1514,6 +1632,7 @@ impl Platform for Desktop {
             p.stop().await;
         }
         self.sound = None;
+        self.call.lease = None;
         self.mic.lease = None;
     }
 }

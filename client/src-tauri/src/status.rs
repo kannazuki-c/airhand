@@ -77,6 +77,10 @@ pub struct HostStatus {
     /// 旧版服务、被控端还没启动，设置里不显示这一项
     #[serde(default)]
     pub audio_exclude: Option<AudioExclude>,
+    /// Windows：允许语音通话（设置 → 本机，见 `host::call`）。`None`：这个平台不能通话、旧版服务、被控端还没启动，
+    /// 设置里不显示这一项
+    #[serde(default)]
+    pub voice_call: Option<bool>,
 }
 
 /// 远程声音里不包括哪个程序
@@ -120,6 +124,7 @@ impl Default for HostStatus {
             virtual_display_gpu: None,
             privacy_settings: None,
             audio_exclude: None,
+            voice_call: None,
         }
     }
 }
@@ -196,6 +201,7 @@ pub struct HostView {
     pub virtual_display_gpu: Option<String>,
     pub privacy_settings: Option<PrivacySettings>,
     pub audio_exclude: Option<AudioExclude>,
+    pub voice_call: Option<bool>,
     pub prevent_sleep: Option<bool>,
     /// macOS：远程控制时暂停隔空投送
     pub pause_awdl: Option<AwdlView>,
@@ -305,6 +311,7 @@ impl HostView {
             virtual_display_gpu: h.virtual_display_gpu.clone(),
             privacy_settings: h.privacy_settings,
             audio_exclude: h.audio_exclude.clone(),
+            voice_call: h.voice_call,
             prevent_sleep: h.prevent_sleep,
             pause_awdl: awdl(),
             permissions: permissions(hosting),

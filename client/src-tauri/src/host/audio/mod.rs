@@ -5,8 +5,12 @@
 //! * 没有声音时不发包（静音检测 + 拖尾），静止的桌面不会因为声音占用带宽；
 //! * 每个会话一个有界队列，网络拥塞时直接丢包，不会让声音越积越慢；
 //! * 默认输出设备变化（例如插上耳机）或设备失效时自动重新打开；打不开时把原因告诉订阅者
-//!   （会话据此给控制端发 `Notice::AudioFailed` / `AudioRecovered`）。
+//!   （会话据此给控制端发 `Notice::AudioFailed` / `AudioRecovered`）；
+//! * 语音通话（见 [`super::call`]）期间，通话的那个会话收到的是另编码的一路：环回减掉本机放出去的控制端的声音
+//!   （[`super::call::echo`]），再混上本机的麦克风（[`CallMix`]）；别的会话照常收到原来那一路。
 
+#[cfg(windows)]
+pub(crate) mod exclude;
 pub(super) mod mute;
 #[cfg(target_os = "linux")]
 pub(crate) mod pulse;
@@ -14,8 +18,6 @@ pub(crate) mod pulse;
 pub(crate) mod sck;
 #[cfg(windows)]
 pub(crate) mod wasapi;
-#[cfg(windows)]
-pub(crate) mod exclude;
 
 #[cfg(target_os = "linux")]
 use pulse as backend;
@@ -186,11 +188,22 @@ impl Packetizer {
 
 // ───────────────────────────── 订阅 ─────────────────────────────
 
+/// 发给订阅者的是哪一路
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stream {
+    /// 大家都一样的系统声音
+    Normal,
+    /// 语音通话那一路（见 [`CallMix`]），只给通话的会话
+    Call,
+}
+
 struct Subscriber {
     id: u64,
+    /// 哪个会话的
+    session: u64,
     tx: mpsc::Sender<Bytes>,
-    /// 还没有收到过包：第一包要标记为 start
-    fresh: bool,
+    /// 上一包是哪一路的（`None`：还没收到过）。换了一路（包的序号、编码器都换了）的第一包要标记为 start
+    stream: Option<Stream>,
 }
 
 struct Shared {
@@ -251,14 +264,15 @@ impl Drop for AudioSubscription {
     }
 }
 
-/// 订阅被控端声音：声音包（[`media::frame`] 编好的，带长度前缀）会发到 `tx`。
-pub fn subscribe(tx: mpsc::Sender<Bytes>) -> AudioSubscription {
+/// 会话 `session` 订阅被控端声音：声音包（[`media::frame`] 编好的，带长度前缀）会发到 `tx`。
+pub fn subscribe(session: u64, tx: mpsc::Sender<Bytes>) -> AudioSubscription {
     let mut hub = HUB.lock().unwrap();
     let id = NEXT_SUB.fetch_add(1, Ordering::Relaxed);
     let sub = Subscriber {
         id,
+        session,
         tx,
-        fresh: true,
+        stream: None,
     };
     if let Some(shared) = hub.upgrade()
         && !shared.stop.load(Ordering::Acquire)
@@ -311,8 +325,17 @@ fn set_failure(shared: &Shared, failure: Option<String>) {
     });
 }
 
-/// 把一个 Opus 包发给所有订阅者（每种 start 取值只打包一次）。
-fn broadcast(shared: &Shared, seq: u32, data: &[u8], start: bool, captured: Instant) {
+/// 把一个 Opus 包发给收 `stream` 这一路的订阅者（每种 start 取值只打包一次）。`call`：正在通话的会话，
+/// 它收通话那一路，别的会话收原来那一路
+fn broadcast(
+    shared: &Shared,
+    seq: u32,
+    data: &[u8],
+    start: bool,
+    captured: Instant,
+    stream: Stream,
+    call: Option<u64>,
+) {
     let capture_us = super::clock::us(captured);
     let encode = |start: bool| {
         let header = AudioHeader {
@@ -325,12 +348,15 @@ fn broadcast(shared: &Shared, seq: u32, data: &[u8], start: bool, captured: Inst
     let (mut normal, mut first) = (None, None);
     let mut subs = shared.subs.lock().unwrap();
     for s in subs.iter_mut() {
-        let msg = if start || s.fresh {
+        if (Some(s.session) == call) != (stream == Stream::Call) {
+            continue;
+        }
+        let msg = if start || s.stream != Some(stream) {
             first.get_or_insert_with(|| encode(true)).clone()
         } else {
             normal.get_or_insert_with(|| encode(false)).clone()
         };
-        s.fresh = false;
+        s.stream = Some(stream);
         // 队列满（网络跟不上）就丢掉这一包
         if let Err(mpsc::error::TrySendError::Full(_)) = s.tx.try_send(msg) {
             debug!(sub = s.id, "audio queue full, dropping a packet");
@@ -360,10 +386,21 @@ fn capture_loop(shared: Arc<Shared>) {
         }
     };
     let mut seq = 0u32;
+    // 正在通话的会话（它收通话那一路）
+    let calling = std::cell::Cell::new(None);
     let mut emit = |data: &[u8], start: bool, captured: Instant| {
         seq = seq.wrapping_add(1);
-        broadcast(&shared, seq, data, start, captured);
+        broadcast(
+            &shared,
+            seq,
+            data,
+            start,
+            captured,
+            Stream::Normal,
+            calling.get(),
+        );
     };
+    let mut call: Option<CallMix> = None;
     let mut cap: Option<backend::Loopback> = None;
     let mut failures = 0u32;
     let mut pcm = Vec::with_capacity(AUDIO_SAMPLE_RATE as usize / 10 * CHANNELS);
@@ -373,6 +410,15 @@ fn capture_loop(shared: Arc<Shared>) {
     info!("audio capture started");
 
     while !shared.stop.load(Ordering::Acquire) {
+        // 通话开始、结束了
+        let tap = super::call::tap();
+        if !same_tap(tap.as_ref(), call.as_ref()) {
+            if let Some(mut old) = call.take() {
+                old.finish(&shared);
+            }
+            call = tap.and_then(|t| CallMix::new(t).inspect_err(|e| warn!("{e:#}")).ok());
+            calling.set(call.as_ref().map(|c| c.tap.session_id));
+        }
         // Windows 上静音时要改用音量调节之前的进程环回。订阅和包序号不变。
         #[cfg(windows)]
         if cap.as_ref().is_some_and(backend::Loopback::mode_changed) {
@@ -398,12 +444,15 @@ fn capture_loop(shared: Arc<Shared>) {
                             warn!("can't open audio capture (no audio output device?): {e:#}");
                         }
                     }
-                    // 设备可能稍后出现（例如插上耳机），定期重试
+                    // 设备可能稍后出现（例如插上耳机），定期重试。通话的这一路接着发本机的麦克风
                     for _ in 0..20 {
                         if shared.stop.load(Ordering::Acquire) {
                             break;
                         }
                         std::thread::sleep(Duration::from_millis(100));
+                        if let Some(c) = &mut call {
+                            c.idle(&shared);
+                        }
                     }
                     continue;
                 }
@@ -432,6 +481,14 @@ fn capture_loop(shared: Arc<Shared>) {
             if let Err(e) = packetizer.push(&pcm, captured, &mut emit) {
                 warn!("Opus encoding failed: {e:#}");
             }
+            if let Some(c) = &mut call {
+                c.push(&pcm, captured, &shared);
+            }
+        } else if last_data.elapsed() > IDLE_FLUSH
+            && let Some(c) = &mut call
+        {
+            // 环回没有数据（没有声音在放，进程环回时常这样）：通话的这一路照样按时间发本机的麦克风
+            c.idle(&shared);
         }
         if lost || (!flushed && last_data.elapsed() > IDLE_FLUSH) {
             flushed = true;
@@ -447,6 +504,136 @@ fn capture_loop(shared: Arc<Shared>) {
         std::thread::sleep(Duration::from_millis(5));
     }
     info!("audio capture stopped");
+}
+
+// ───────────────────────────── 通话 ─────────────────────────────
+
+fn same_tap(tap: Option<&Arc<super::call::Tap>>, call: Option<&CallMix>) -> bool {
+    match (tap, call) {
+        (Some(t), Some(c)) => Arc::ptr_eq(t, &c.tap),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// 语音通话那一路（见 [`super::call`]）：环回减掉本机放出去的控制端的声音，混上本机的麦克风，另外编码，
+/// 只发给通话的会话。包的序号自己数（和原来那一路分开：控制端按序号补丢了的包），换路的第一包标记为 start
+struct CallMix {
+    tap: Arc<super::call::Tap>,
+    canceller: super::call::echo::Canceller,
+    packetizer: Packetizer,
+    seq: u32,
+    pcm: Vec<f32>,
+    mic: Vec<f32>,
+    /// 处理过的声音结束在什么时候（环回没数据时从这里接着补）
+    end: Option<Instant>,
+}
+
+impl CallMix {
+    fn new(tap: Arc<super::call::Tap>) -> Result<Self> {
+        Ok(Self {
+            canceller: super::call::echo::Canceller::new(super::call::echo_offset()),
+            packetizer: Packetizer::new()
+                .map_err(|e| e.context("can't create the Opus encoder for the voice call"))?,
+            tap,
+            seq: 0,
+            pcm: Vec::new(),
+            mic: Vec::new(),
+            end: None,
+        })
+    }
+
+    /// 一块环回采集到的声音（`captured`：第一帧的采集时间，没有时按"刚刚采集完"估算）
+    fn push(&mut self, pcm: &[f32], captured: Option<Instant>, shared: &Shared) {
+        let frames = pcm.len() / CHANNELS;
+        let at = captured.unwrap_or_else(|| {
+            let now = Instant::now();
+            now.checked_sub(frames_dur(frames)).unwrap_or(now)
+        });
+        self.pcm.clear();
+        self.pcm.extend_from_slice(pcm);
+        self.canceller
+            .process(&self.tap.reference, &mut self.pcm, at);
+        if let Some(offset) = self.canceller.offset() {
+            super::call::remember_echo_offset(offset);
+        }
+        self.mix(frames, at, shared);
+    }
+
+    /// 环回好一会儿没有数据了：补上到现在为止的静音（混上本机的麦克风），通话不会因为这边没声音在放就断了
+    fn idle(&mut self, shared: &Shared) {
+        let now = Instant::now();
+        let Some(end) = self
+            .end
+            .filter(|e| now.saturating_duration_since(*e) < Duration::from_secs(1))
+        else {
+            // 刚开始、或者停了很久：从现在开始，不补一大段
+            self.end = Some(now);
+            return;
+        };
+        // 留一点余量，环回有数据了不会和补的重叠
+        let frames =
+            (now.saturating_duration_since(end).as_secs_f64() * AUDIO_SAMPLE_RATE as f64) as usize;
+        let frames = frames.saturating_sub(FRAME_SAMPLES);
+        if frames < FRAME_SAMPLES {
+            return;
+        }
+        self.pcm.clear();
+        self.pcm.resize(frames * CHANNELS, 0.0);
+        self.canceller
+            .process(&self.tap.reference, &mut self.pcm, end);
+        self.mix(frames, end, shared);
+    }
+
+    fn mix(&mut self, frames: usize, at: Instant, shared: &Shared) {
+        self.tap.mic.pull(frames, &mut self.mic);
+        for (o, m) in self.pcm.iter_mut().zip(&self.mic) {
+            *o = (*o + *m).clamp(-1.0, 1.0);
+        }
+        let Self {
+            packetizer,
+            seq,
+            pcm,
+            tap,
+            ..
+        } = self;
+        let session = tap.session_id;
+        let mut emit = |data: &[u8], start: bool, captured: Instant| {
+            *seq = seq.wrapping_add(1);
+            broadcast(
+                shared,
+                *seq,
+                data,
+                start,
+                captured,
+                Stream::Call,
+                Some(session),
+            );
+        };
+        if let Err(e) = packetizer.push(pcm, Some(at), &mut emit) {
+            warn!("Opus encoding failed: {e:#}");
+        }
+        self.end = Some(at + frames_dur(frames));
+    }
+
+    /// 通话结束：把剩下的发完
+    fn finish(&mut self, shared: &Shared) {
+        let session = self.tap.session_id;
+        let seq = &mut self.seq;
+        let mut emit = |data: &[u8], start: bool, captured: Instant| {
+            *seq = seq.wrapping_add(1);
+            broadcast(
+                shared,
+                *seq,
+                data,
+                start,
+                captured,
+                Stream::Call,
+                Some(session),
+            );
+        };
+        let _ = self.packetizer.flush(&mut emit);
+    }
 }
 
 #[cfg(test)]
@@ -679,11 +866,58 @@ mod tests {
         );
     }
 
+    /// 通话的会话收通话那一路，别的会话收原来那一路；换路的第一包标记为 start（序号、编码器都换了）
+    #[test]
+    fn the_call_session_gets_its_own_stream() {
+        let shared = Shared {
+            subs: Mutex::new(Vec::new()),
+            stop: AtomicBool::new(false),
+            failure: watch::Sender::new(None),
+        };
+        let (tx1, mut rx1) = mpsc::channel(QUEUE);
+        let (tx2, mut rx2) = mpsc::channel(QUEUE);
+        for (session, tx) in [(1, tx1), (2, tx2)] {
+            shared.subs.lock().unwrap().push(Subscriber {
+                id: session,
+                session,
+                tx,
+                stream: None,
+            });
+        }
+        let t = Instant::now();
+        let header = |b: Bytes| AudioHeader::decode(&b[airhand_proto::framing::PREFIX..]).unwrap();
+        let send = |seq, stream, call| broadcast(&shared, seq, &[1, 2, 3], false, t, stream, call);
+        send(1, Stream::Normal, None);
+        send(2, Stream::Normal, None);
+        assert!(header(rx1.try_recv().unwrap()).start, "first packet");
+        assert!(!header(rx1.try_recv().unwrap()).start);
+        assert!(header(rx2.try_recv().unwrap()).start);
+        assert!(!header(rx2.try_recv().unwrap()).start);
+        // 会话 2 开始通话
+        send(3, Stream::Normal, Some(2));
+        send(1, Stream::Call, Some(2));
+        send(2, Stream::Call, Some(2));
+        assert_eq!(header(rx1.try_recv().unwrap()).seq, 3);
+        assert!(
+            rx1.try_recv().is_err(),
+            "the call stream is only for session 2"
+        );
+        let h = header(rx2.try_recv().unwrap());
+        assert!(h.start && h.seq == 1, "switched to the call stream");
+        assert!(!header(rx2.try_recv().unwrap()).start);
+        assert!(rx2.try_recv().is_err(), "no normal stream during the call");
+        // 挂断：回到原来那一路
+        send(4, Stream::Normal, None);
+        assert!(!header(rx1.try_recv().unwrap()).start);
+        let h = header(rx2.try_recv().unwrap());
+        assert!(h.start && h.seq == 4);
+    }
+
     #[test]
     fn hub_starts_and_stops() {
         let (tx, _rx) = mpsc::channel(QUEUE);
-        let a = subscribe(tx.clone());
-        let b = subscribe(tx);
+        let a = subscribe(1, tx.clone());
+        let b = subscribe(2, tx);
         assert!(Arc::ptr_eq(&a.shared, &b.shared), "同时订阅应共享采集线程");
         drop(a);
         assert!(!b.shared.stop.load(Ordering::Acquire));
