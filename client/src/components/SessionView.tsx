@@ -481,6 +481,23 @@ export function SessionView({ s }: { s: RemoteSession }) {
                           }}
                         />
                       </label>
+                      {s.allDisplays && (
+                        <label className="dd-item toggle">
+                          <span>
+                            {t("session.focusOnlyInput")}
+                            <span className="muted small block">{t("session.focusOnlyInputHint")}</span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            className="switch"
+                            checked={!s.thumbnailInput}
+                            onChange={(e) => {
+                              s.setThumbnailInput(!e.target.checked);
+                              s.focus();
+                            }}
+                          />
+                        </label>
+                      )}
                       {/* 对方的被控端会说光标在哪个显示器上时才有（新版本） */}
                       {s.allDisplays && s.cursorTracked && (
                         <label className="dd-item toggle">

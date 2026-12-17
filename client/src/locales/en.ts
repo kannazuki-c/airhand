@@ -451,6 +451,8 @@ const en: Record<MsgKey, Msg> = {
   "session.allDisplays": "All displays",
   "session.island": "Display to enlarge",
   "session.sideBySide": "Side by side",
+  "session.focusOnlyInput": "Only control the enlarged display",
+  "session.focusOnlyInputHint": "When the island below enlarges a display, the small ones are view only and moving over them doesn't move the other side's pointer",
   "session.followCursor": "Follow their mouse",
   "session.followCursorHint": "While the other side is using the mouse, enlarge the display it is on (not while you are)",
   "session.showAll": "Show all displays at once",

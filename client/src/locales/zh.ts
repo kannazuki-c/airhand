@@ -463,6 +463,8 @@ export default {
   "session.allDisplays": "全部显示器",
   "session.island": "强调哪个显示器",
   "session.sideBySide": "并排",
+  "session.focusOnlyInput": "只操作放大的显示器",
+  "session.focusOnlyInputHint": "用下方的岛台放大一个显示器时，缩小的那几个只看不操作，鼠标经过也不会动到对方",
   "session.followCursor": "跟随对方的鼠标",
   "session.followCursorHint": "对方在操作时，他的鼠标到了哪个显示器就放大哪个，你在操作时不跟随",
   "session.showAll": "同时显示所有显示器",

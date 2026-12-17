@@ -202,6 +202,8 @@ export class RemoteSession implements GamepadTarget {
   cursorTracked = false;
   /** 跟随对方的鼠标：对方在操作时，他的鼠标到了哪个显示器就强调哪个（岛台上的开关，按设备记住） */
   followCursor = false;
+  /** 强调一个显示器时，缩小的那几个也能用鼠标操作（显示器菜单里的开关，按设备记住；默认只操作放大的那个） */
+  thumbnailInput = false;
   private followTimer: number | undefined;
   hostCodecs: Codec[] = ["h264"];
   /** 对方报告的平台（hello 之前为 null，这时按 hostOs 猜） */
@@ -294,7 +296,7 @@ export class RemoteSession implements GamepadTarget {
   /** 按设备记住的偏好，只在对方报告 mac 平台时用于输入 */
   swapCtrlCommand = false;
   onInputSettingsChange: ((s: RemoteSession) => void) | null = null;
-  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff" | "followCursor">) => void) | null = null;
+  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff" | "followCursor" | "thumbnailInput">) => void) | null = null;
   /** 系统快捷键只对本次连接生效（包括它的独立窗口），不影响其它电脑。 */
   shortcutMode: ShortcutMode = "fullscreen";
 
@@ -433,6 +435,7 @@ export class RemoteSession implements GamepadTarget {
         this.allDisplays = !this.extension && (saved.allDisplays ?? false);
         this.audioEnabled = !(saved.audioOff ?? false);
         this.followCursor = saved.followCursor ?? false;
+        this.thumbnailInput = saved.thumbnailInput ?? false;
         // 剪贴板：远程桌面时直接用；仅观看时不同步，记着恢复控制时用
         const clipboard = !(saved.clipboardOff ?? false);
         if (mode === "desktop") this.clipboardSync = clipboard;
@@ -470,7 +473,7 @@ export class RemoteSession implements GamepadTarget {
     this.input = this.newInput(this.screen, (x, y) => this.locate(x, y));
     // 强调一个显示器时，其他的缩略图只看不操作
     this.input.passive = (x, y) => {
-      if (this.focusStream < 0) return false;
+      if (this.focusStream < 0 || this.thumbnailInput) return false;
       const main = this.mainStreams;
       const hit = hitTest(main.map((i) => this.canvases[i].getBoundingClientRect()), x, y);
       return !!hit && main[hit.index] !== this.focusStream;
@@ -1282,7 +1285,7 @@ export class RemoteSession implements GamepadTarget {
       }
       st.display = "";
       // 没强调的缩略图只看不操作：普通指针
-      c.classList?.toggle("passive", this.focusStream >= 0 && i !== this.focusStream);
+      c.classList?.toggle("passive", this.focusStream >= 0 && !this.thumbnailInput && i !== this.focusStream);
       let size = { w: tile.w, h: tile.h };
       if (main.length > 1) {
         // 这一路的画面还没到：先按它的显示器的宽高比
@@ -1807,6 +1810,7 @@ export class RemoteSession implements GamepadTarget {
     if (this.mode === "desktop" || this.viewOnly) {
       this.onDisplaySettingsChange?.({
         avSync: this.avSync, allDisplays: this.allDisplays, audioOff: !this.audioEnabled, followCursor: this.followCursor,
+        thumbnailInput: this.thumbnailInput,
       });
     }
   }
@@ -1946,7 +1950,16 @@ export class RemoteSession implements GamepadTarget {
     this.canvases.forEach((c, i) => c.classList?.toggle("cursor-here", i === mark && !this.canvasHome[i]));
   }
 
-  /** 跟随对方的鼠标（岛台上的开关） */
+  /** 缩小的显示器也能用鼠标操作（关掉时只操作放大的那个） */
+  setThumbnailInput(on: boolean) {
+    if (this.thumbnailInput === on) return;
+    this.thumbnailInput = on;
+    this.layout();
+    this.rememberViewPrefs();
+    this.emit();
+  }
+
+  /** 跟随对方的鼠标（显示器菜单里的开关） */
   setFollowCursor(on: boolean) {
     if (this.followCursor === on) return;
     this.followCursor = on;
