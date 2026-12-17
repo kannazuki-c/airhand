@@ -78,15 +78,15 @@ test("本地显示方式和虚拟屏分别按服务器与控制码保存，终�
   assert.equal(list[2].virtualDisplay?.scale, 125);
 });
 
-test("音画同步、同时显示所有显示器按设备记住，重连保留，也能关掉", () => {
+test("音画同步、同时显示所有显示器、播放远程声音按设备记住，重连保留，也能关掉", () => {
   const a = seen("111111");
   const b = seen("222222");
   let list = remember(remember([], a, 1), b, 2);
-  list = patchDevice(list, a, { avSync: true, allDisplays: true });
+  list = patchDevice(list, a, { avSync: true, allDisplays: true, audioOff: true });
   list = remember(list, a, 3);
   const get = (code: string) => list.find((d) => d.code === code)!;
-  assert.deepEqual([get("111111").avSync, get("111111").allDisplays], [true, true]);
-  assert.deepEqual([get("222222").avSync, get("222222").allDisplays], [false, false]);
+  assert.deepEqual([get("111111").avSync, get("111111").allDisplays, get("111111").audioOff], [true, true, true]);
+  assert.deepEqual([get("222222").avSync, get("222222").allDisplays, get("222222").audioOff], [false, false, false]);
   list = patchDevice(list, a, { avSync: false, allDisplays: false });
   assert.deepEqual([get("111111").avSync, get("111111").allDisplays], [false, false]);
 });

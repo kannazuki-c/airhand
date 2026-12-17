@@ -279,7 +279,7 @@ export class RemoteSession implements GamepadTarget {
   /** 按设备记住的偏好，只在对方报告 mac 平台时用于输入 */
   swapCtrlCommand = false;
   onInputSettingsChange: ((s: RemoteSession) => void) | null = null;
-  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays">) => void) | null = null;
+  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff">) => void) | null = null;
   /** 系统快捷键只对本次连接生效（包括它的独立窗口），不影响其它电脑。 */
   shortcutMode: ShortcutMode = "fullscreen";
 
@@ -416,6 +416,7 @@ export class RemoteSession implements GamepadTarget {
         // 上次在这台电脑上的音画同步、同时显示所有显示器
         this.avSync = saved.avSync ?? false;
         this.allDisplays = !this.extension && (saved.allDisplays ?? false);
+        this.audioEnabled = !(saved.audioOff ?? false);
       }
     }
     this.pairing = pairing ?? null;
@@ -453,7 +454,7 @@ export class RemoteSession implements GamepadTarget {
     this.audio.onClock = (hostUs, localMs, appliedMs) => this.view.audioClock(hostUs, localMs, appliedMs);
     this.audio.onUnsupported = () => {
       this.notice = { kind: "noOpus" };
-      this.setAudioEnabled(false);
+      this.setAudioEnabled(false, false);
     };
     this.mic.onEnded = (error) => this.micFailed(error);
   }
@@ -1740,10 +1741,12 @@ export class RemoteSession implements GamepadTarget {
     this.emit();
   }
 
-  setAudioEnabled(v: boolean) {
+  /** `remember`：用户自己开关的才按设备记住；不支持 Opus 时自动关掉的不记 */
+  setAudioEnabled(v: boolean, remember = true) {
     this.audioEnabled = v;
     if (v && this.notice?.kind === "noOpus") this.notice = null;
     this.syncAudio();
+    if (remember) this.rememberViewPrefs();
     this.emit();
   }
 
@@ -1761,10 +1764,10 @@ export class RemoteSession implements GamepadTarget {
     this.emit();
   }
 
-  /** 音画同步、同时显示所有显示器按设备记住（远程桌面和仅观看） */
+  /** 音画同步、同时显示所有显示器、播放远程声音按设备记住（远程桌面和仅观看） */
   private rememberViewPrefs() {
     if (this.mode === "desktop" || this.viewOnly) {
-      this.onDisplaySettingsChange?.({ avSync: this.avSync, allDisplays: this.allDisplays });
+      this.onDisplaySettingsChange?.({ avSync: this.avSync, allDisplays: this.allDisplays, audioOff: !this.audioEnabled });
     }
   }
 

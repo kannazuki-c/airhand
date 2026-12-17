@@ -391,6 +391,8 @@ export interface SavedDevice {
   avSync?: boolean;
   /** 同时显示对方所有的显示器，默认关闭 */
   allDisplays?: boolean;
+  /** 不播放远程声音，默认播放 */
+  audioOff?: boolean;
   /** 远程桌面的本地显示方式。默认适应窗口不记，原始大小是 100%。 */
   viewStyle?: { mode: "localFit" } | { mode: "native"; percent: number } | null;
   /** 用户在普通桌面应用的虚拟屏设置，不是 Windows 读回的实际值。 */
