@@ -126,6 +126,10 @@ pub enum ToAgent {
     SetRemoteTerminal {
         on: bool,
     },
+    /// 设置 → 本机里选的"远程声音里不包括"（见 `crate::host::audio::exclude`）：写进 config.toml，马上生效
+    SetAudioExclude {
+        app: Option<String>,
+    },
     SetViewOnly {
         on: bool,
     },
@@ -392,6 +396,11 @@ async fn handle(msg: ToAgent, agent: &Agent, hub: &StatusHub) -> Option<FromAgen
             let _ =
                 tokio::task::spawn_blocking(move || crate::host::terminal::save_allowed(&hub, on))
                     .await;
+        }
+        ToAgent::SetAudioExclude { app } => {
+            let hub = hub.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || crate::host::set_audio_exclude(&hub, app)).await;
         }
         ToAgent::ReadTerminal { number, offset } => {
             return Some(FromAgent::Terminal {

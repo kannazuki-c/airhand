@@ -249,6 +249,8 @@ export interface HostState {
   usbKeyboardMouse: boolean | null;
   /** Windows 装了虚拟显示器时："" 自动选，"default" 由驱动选，其他值是显卡的 DXGI 名称 */
   virtualDisplayGpu: string | null;
+  /** Windows：远程声音里不包括的程序（文件名，null = 都包括）。这个系统不能排除、旧版服务时整个是 null */
+  audioExclude?: { app: string | null } | null;
   /** Windows、macOS：旧版服务没有 policy；只有支持隐私屏保的 Windows 可以选择防窥方式。 */
   privacySettings: {
     policy: PrivacyPolicy | null;
@@ -279,6 +281,7 @@ export type HostAction =
   | { cmd: "newPairing" }
   | { cmd: "forgetPaired" }
   | { cmd: "setLockOnEnd"; on: boolean }
+  | { cmd: "setAudioExclude"; app: string | null }
   | { cmd: "setRemoteTerminal"; on: boolean }
   | { cmd: "setViewOnly"; on: boolean }
   | { cmd: "setWaylandMode"; mode: NonNullable<HostState["waylandMode"]> }
@@ -301,6 +304,8 @@ export interface LocalHost {
   state(): Promise<HostState>;
   readTerminal(number: number, offset: number): Promise<TerminalChunk | null>;
   virtualDisplayGpus(): Promise<string[]>;
+  /** 正在出声的程序的文件名（Windows；"远程声音里不包括"从里面选） */
+  audioApps(): Promise<string[]>;
   /** 变了（包括在托盘菜单里操作的）。返回取消订阅的函数 */
   onChanged(cb: (s: HostState) => void): () => void;
   run(action: HostAction): Promise<void>;

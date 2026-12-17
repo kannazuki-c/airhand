@@ -95,12 +95,13 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
     }
 }
 
-fn process_loopback(mode: PROCESS_LOOPBACK_MODE) -> Result<IAudioClient> {
+/// 进程环回：采集（`INCLUDE`）或排除（`EXCLUDE`）以 `pid` 为根的进程树的声音，在音量调节之前
+fn process_loopback(mode: PROCESS_LOOPBACK_MODE, pid: u32) -> Result<IAudioClient> {
     let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-                TargetProcessId: std::process::id(),
+                TargetProcessId: pid,
                 ProcessLoopbackMode: mode,
             },
         },
@@ -148,24 +149,50 @@ pub struct Loopback {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     conv: Converter,
-    process: bool,
+    /// 排除的是哪个进程树（进程环回）；`None`：录整个输出设备
+    process: Option<u32>,
+    /// 要排除的程序（设置 → 本机）现在的根进程：找进程要列一遍所有进程，隔一会儿才重新找
+    app: std::cell::Cell<Option<u32>>,
+    app_checked: std::cell::Cell<Instant>,
     _com: Com,
+}
+
+/// 隔多久重新找一次要排除的程序（它可能刚打开、刚关掉）
+const APP_CHECK: Duration = Duration::from_secs(2);
+
+/// 该排除哪个进程树：选了的程序正在运行时排除它（见 [`super::exclude`]）；
+/// 否则被控端静音时排除 Airhand 自己（录音量调节之前的声音，静音也录得到）；都不是时录整个输出设备
+fn wanted(app: Option<u32>) -> Option<u32> {
+    app.or_else(|| super::mute::active().then(std::process::id))
 }
 
 impl Loopback {
     pub fn open() -> Result<Self> {
-        Self::open_with(
+        let app = super::exclude::supported()
+            .then(super::exclude::target)
+            .flatten();
+        let mut cap = Self::open_with(
             true,
-            super::mute::active().then_some(PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE),
-        )
+            wanted(app).map(|pid| (PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE, pid)),
+        )?;
+        cap.app = std::cell::Cell::new(app);
+        Ok(cap)
     }
 
     pub(super) fn mode_changed(&self) -> bool {
-        self.process != super::mute::active()
+        if self.app_checked.get().elapsed() >= APP_CHECK {
+            self.app_checked.set(Instant::now());
+            self.app.set(
+                super::exclude::supported()
+                    .then(super::exclude::target)
+                    .flatten(),
+            );
+        }
+        self.process != wanted(self.app.get())
     }
 
-    /// `auto_convert=false` 时直接按设备混音格式采集（测试兜底路径用）。
-    fn open_with(auto_convert: bool, process: Option<PROCESS_LOOPBACK_MODE>) -> Result<Self> {
+    /// `auto_convert=false` 时直接按设备混音格式采集（测试兜底路径用）。`process`：进程环回的方式和根进程
+    fn open_with(auto_convert: bool, process: Option<(PROCESS_LOOPBACK_MODE, u32)>) -> Result<Self> {
         let com = Com::init()?;
         unsafe {
             let enumerator: IMMDeviceEnumerator =
@@ -176,8 +203,8 @@ impl Loopback {
                 .context("no default audio output device")?;
             let device_id = device_id(&device)?;
 
-            let (client, conv) = if let Some(mode) = process {
-                (process_loopback(mode)?, Converter::new(Format::native()))
+            let (client, conv) = if let Some((mode, pid)) = process {
+                (process_loopback(mode, pid)?, Converter::new(Format::native()))
             } else {
                 Self::endpoint(&device, auto_convert)?
             };
@@ -196,7 +223,9 @@ impl Loopback {
                 client,
                 capture,
                 conv,
-                process: process.is_some(),
+                process: process.map(|(_, pid)| pid),
+                app: std::cell::Cell::new(None),
+                app_checked: std::cell::Cell::new(Instant::now()),
                 _com: com,
             })
         }
@@ -708,7 +737,7 @@ mod tests {
                 capture_tone(
                     Loopback::open_with(
                         true,
-                        Some(PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE),
+                        Some((PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, std::process::id())),
                     )
                     .unwrap(),
                 );

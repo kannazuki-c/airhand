@@ -14,6 +14,8 @@ pub(crate) mod pulse;
 pub(crate) mod sck;
 #[cfg(windows)]
 pub(crate) mod wasapi;
+#[cfg(windows)]
+pub(crate) mod exclude;
 
 #[cfg(target_os = "linux")]
 use pulse as backend;

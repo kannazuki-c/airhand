@@ -197,6 +197,10 @@ pub struct Settings {
     /// Windows 虚拟显示器的渲染显卡（DXGI 名称）。之后在设置 → 本机里改了以 `host::virtual_display::gpu` 为准
     #[cfg(windows)]
     pub virtual_display_gpu: Option<String>,
+    /// 远程声音里不包括的程序（`audio_exclude`，文件名，例如 `QQ.exe`；Windows 被控端，见 `host::audio::exclude`）。
+    /// 模板里没有它：在设置 → 本机里选时写入
+    #[cfg(windows)]
+    pub audio_exclude: Option<String>,
     /// 远程控制结束后锁屏（`lock_on_end`，被控端，见 `host::ending`）。模板里没有它：在设置 → 本机里切换时写入
     /// （[`save_lock_on_end`]，马上生效，不用重新启动）
     pub lock_on_end: bool,
@@ -252,6 +256,8 @@ impl Default for Settings {
             privacy_saver_usb: false,
             #[cfg(windows)]
             virtual_display_gpu: None,
+            #[cfg(windows)]
+            audio_exclude: None,
             lock_on_end: false,
             remote_terminal: true,
             host_view_only: false,
@@ -397,6 +403,14 @@ fn parse(text: &str) -> Result<Settings> {
         && !v.trim().is_empty()
     {
         s.virtual_display_gpu = Some(v.trim().to_string());
+    }
+    #[cfg(windows)]
+    if let Some(v) = doc.get("audio_exclude").and_then(Item::as_str) {
+        if crate::host::audio::exclude::valid(v) {
+            s.audio_exclude = Some(v.trim().to_string());
+        } else {
+            warn!("config.toml: audio_exclude {v:?} isn't a program file name, ignoring it");
+        }
     }
     if let Some(v) = doc.get("lock_on_end").and_then(|v| v.as_bool()) {
         s.lock_on_end = v;
@@ -990,6 +1004,10 @@ fn regenerate(before: Option<&str>) -> Result<DocumentMut> {
     if let Some(gpu) = old.get("virtual_display_gpu").and_then(Item::as_str) {
         put_virtual_display_gpu(&mut doc, gpu.trim());
     }
+    #[cfg(windows)]
+    if let Some(app) = old.get("audio_exclude").and_then(Item::as_str) {
+        put_audio_exclude(&mut doc, Some(app));
+    }
     if let Some(on) = old.get("prevent_sleep").and_then(Item::as_bool) {
         put_prevent_sleep(&mut doc, on);
     }
@@ -1386,6 +1404,29 @@ fn put_virtual_display_gpu(doc: &mut DocumentMut, gpu: &str) {
                 "# Virtual display GPU (Settings → This device): full DXGI name, \"default\" for the driver's choice. Delete this line for automatic selection\n"
             )
         });
+    }
+}
+
+/// 远程声音里不包括哪个程序（设置 → 本机）。`None`：都包括
+#[cfg(windows)]
+pub fn save_audio_exclude(app: Option<&str>) -> Result<()> {
+    edit(|doc| {
+        put_audio_exclude(doc, app);
+        Ok(())
+    })
+}
+
+/// 写入 `audio_exclude`（模板里没有：默认都包括。不合理的名字当作都包括）
+#[cfg(windows)]
+fn put_audio_exclude(doc: &mut DocumentMut, app: Option<&str>) {
+    match app.map(str::trim).filter(|a| crate::host::audio::exclude::valid(a)) {
+        None => remove_setting(doc, "audio_exclude"),
+        Some(app) => put_setting(doc, "audio_exclude", toml_edit::value(app), || {
+            tr!(
+                "# 远程声音里不包括这个程序（设置 → 本机），例如语音通话软件 \"QQ.exe\"，免得控制端听到自己的回声。删掉这一项都包括\n",
+                "# Leave this program out of the remote sound (Settings → This device), e.g. a voice call app \"QQ.exe\" so the controller doesn't hear its own echo. Delete this line to include everything\n"
+            )
+        }),
     }
 }
 
@@ -2241,6 +2282,20 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[cfg(windows)]
+    #[test]
+    fn audio_exclude_is_optional_and_survives_regeneration() {
+        let mut doc = regenerate(None).unwrap();
+        assert_eq!(parse(&doc.to_string()).unwrap().audio_exclude, None);
+        put_audio_exclude(&mut doc, Some("QQ.exe"));
+        let again = regenerate(Some(&doc.to_string())).unwrap();
+        assert_eq!(parse(&again.to_string()).unwrap().audio_exclude.as_deref(), Some("QQ.exe"));
+        let mut again = again;
+        put_audio_exclude(&mut again, None);
+        assert!(!again.to_string().contains("audio_exclude"));
+        assert_eq!(parse("audio_exclude = \"C:\\\\x.exe\"").unwrap().audio_exclude, None);
+    }
+
     #[test]
     fn virtual_display_gpu_is_optional() {
         assert_eq!(parse(&template()).unwrap().virtual_display_gpu, None);

@@ -134,6 +134,22 @@ pub(crate) fn set_lock_on_end(hub: &StatusHub, on: bool) {
     hub.send_modify(|s| s.host.lock_on_end = Some(on));
 }
 
+/// 设置 → 本机里选的"远程声音里不包括"（见 [`audio::exclude`]）：写进 config.toml，马上生效（采集线程过一会儿换）。
+/// 写不进去就不改。要写文件：不在主线程、异步任务里调用
+#[cfg(windows)]
+pub(crate) fn set_audio_exclude(hub: &StatusHub, app: Option<String>) {
+    let app = app.filter(|a| audio::exclude::valid(a)).map(|a| a.trim().to_string());
+    match config::save_audio_exclude(app.as_deref()) {
+        Ok(()) => {
+            info!(?app, "leaving a program out of the remote sound: changed");
+            audio::exclude::set(app);
+        }
+        Err(e) => warn!("can't change the program left out of the remote sound: {e:#}"),
+    }
+    let app = audio::exclude::current();
+    hub.send_modify(|s| s.host.audio_exclude = Some(crate::status::AudioExclude { app }));
+}
+
 /// 同时控制桌面的会话共用键鼠。只在创建新的一套时读取，不在改设置时插拔设备。
 #[cfg(windows)]
 static USB_KEYBOARD_MOUSE: std::sync::LazyLock<Mutex<bool>> =
@@ -235,6 +251,11 @@ impl HostService {
             virtual_display::available().then(virtual_display::gpu::preference);
         #[cfg(not(windows))]
         let virtual_display_gpu = None;
+        #[cfg(windows)]
+        let audio_exclude = audio::exclude::supported()
+            .then(|| crate::status::AudioExclude { app: audio::exclude::current() });
+        #[cfg(not(windows))]
+        let audio_exclude = None;
         #[cfg(any(windows, target_os = "macos"))]
         let privacy_settings = Some(virtual_display::settings::current());
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -245,13 +266,15 @@ impl HostService {
                 || s.host.remote_terminal != remote_terminal
                 || s.host.usb_keyboard_mouse != usb_keyboard_mouse
                 || s.host.virtual_display_gpu != virtual_display_gpu
-                || s.host.privacy_settings != privacy_settings;
+                || s.host.privacy_settings != privacy_settings
+                || s.host.audio_exclude != audio_exclude;
             s.host.lock_on_end = lock_on_end;
             s.host.prevent_sleep = prevent_sleep;
             s.host.remote_terminal = remote_terminal;
             s.host.usb_keyboard_mouse = usb_keyboard_mouse;
             s.host.virtual_display_gpu = virtual_display_gpu;
             s.host.privacy_settings = privacy_settings;
+            s.host.audio_exclude = audio_exclude;
             changed
         });
         let gate = DesktopGate::load(hub.clone());

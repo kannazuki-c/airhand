@@ -430,7 +430,7 @@ function HostPage({ host }: { host: HostState }) {
         </Group>
       )}
 
-      {(host.viewOnly != null || host.lockOnEnd !== null || host.remoteTerminal !== null || host.waylandMode || host.usbKeyboardMouse != null || host.virtualDisplayGpu != null || host.privacySettings || host.preventSleep !== null || awdl) && (
+      {(host.viewOnly != null || host.lockOnEnd !== null || host.remoteTerminal !== null || host.waylandMode || host.usbKeyboardMouse != null || host.virtualDisplayGpu != null || host.privacySettings || host.preventSleep !== null || host.audioExclude != null || awdl) && (
         <Group title={t("settings.remote")}>
           {host.viewOnly != null && (
             <ToggleRow
@@ -458,6 +458,7 @@ function HostPage({ host }: { host: HostState }) {
               onChange={(on) => hostAction({ cmd: "setRemoteTerminal", on })}
             />
           )}
+          {host.audioExclude != null && <AudioExcludeRow value={host.audioExclude.app} />}
           {host.waylandMode && (
             <Row title={t("wayland.title")} desc={<span id={waylandHint}>{t("wayland.hint")}</span>} stack>
               <div className="segmented wrap" role="group" aria-label={t("wayland.title")} aria-describedby={waylandHint}>
@@ -721,6 +722,43 @@ function PrivacyRows({ value, vdd, usbEnabled }: {
         </div>
       )}
     </>
+  );
+}
+
+/** 远程声音里不包括哪个程序：从正在出声的程序里选（打开下拉框时重新列一遍），已保存的以被控端回报的为准 */
+function AudioExcludeRow({ value }: { value: string | null }) {
+  const t = useT();
+  const id = useId();
+  const [apps, setApps] = useState<string[]>([]);
+  const refresh = () => {
+    void api.host!.audioApps().then(setApps, () => setApps([]));
+  };
+  useEffect(refresh, []);
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const listed = value === null || apps.some((a) => same(a, value));
+  return (
+    <div className="row stack">
+      <div className="row-text">
+        <label className="row-title" htmlFor={id}>{t("audioExclude.title")}</label>
+        <div className="row-desc" id={`${id}-hint`}>{t("audioExclude.hint")}</div>
+      </div>
+      <div className="row-control">
+        <select
+          className="display-gpu"
+          id={id}
+          name="audio_exclude"
+          aria-describedby={`${id}-hint`}
+          value={value === null ? "" : apps.find((a) => same(a, value)) ?? value}
+          onFocus={refresh}
+          onMouseDown={refresh}
+          onChange={(e) => hostAction({ cmd: "setAudioExclude", app: e.target.value || null })}
+        >
+          <option value="">{t("audioExclude.none")}</option>
+          {!listed && value !== null && <option value={value}>{t("audioExclude.notPlaying", { app: value })}</option>}
+          {apps.map((app) => <option key={app} value={app}>{app}</option>)}
+        </select>
+      </div>
+    </div>
   );
 }
 

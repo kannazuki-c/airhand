@@ -91,6 +91,7 @@ const host: LocalHost = {
   state: () => invoke<HostState>("host_state"),
   readTerminal: (number, offset) => invoke<TerminalChunk | null>("read_terminal", { number, offset }),
   virtualDisplayGpus: () => invoke<string[]>("virtual_display_gpus"),
+  audioApps: () => invoke<string[]>("audio_apps"),
   onChanged: (cb) => unlistenLater(listen<HostState>("host-changed", (e) => cb(e.payload))),
   run: (action) => invoke<void>("app_action", { action }),
 };

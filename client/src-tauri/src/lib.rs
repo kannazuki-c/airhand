@@ -170,6 +170,18 @@ impl Hosting {
         }
     }
 
+    /// 设置 → 本机里选"远程声音里不包括"（Windows，见 `host::audio::exclude`）
+    #[cfg(windows)]
+    fn set_audio_exclude(&self, hub: &StatusHub, app: Option<String>) {
+        match self {
+            Hosting::InProcess(_) => {
+                let hub = hub.clone();
+                std::thread::spawn(move || host::set_audio_exclude(&hub, app));
+            }
+            Hosting::Service(link) => link.send(winsvc::ipc::ToAgent::SetAudioExclude { app }),
+        }
+    }
+
     /// 菜单里切换"不自动睡眠"（macOS，见 `host::power`）。`hub`：本进程里的被控端用的状态（就是托盘的）
     fn set_prevent_sleep(&self, hub: &StatusHub, on: bool) {
         match self {
@@ -489,6 +501,10 @@ enum Action {
     SetLockOnEnd {
         on: bool,
     },
+    /// 远程声音里不包括哪个程序（Windows；`null`：都包括）
+    SetAudioExclude {
+        app: Option<String>,
+    },
     SetViewOnly {
         on: bool,
     },
@@ -598,6 +614,14 @@ fn do_action(app: &AppHandle, action: Action) {
                 h.set_remote_terminal(&state.hub, on);
             }
         }
+        #[cfg(windows)]
+        Action::SetAudioExclude { app } => {
+            if let Some(h) = &state.services.lock().unwrap().host {
+                h.set_audio_exclude(&state.hub, app);
+            }
+        }
+        #[cfg(not(windows))]
+        Action::SetAudioExclude { .. } => {}
         #[cfg(target_os = "linux")]
         Action::SetWaylandMode { mode } => {
             if state.services.lock().unwrap().host.is_some() && host::wayland::active() {
@@ -1079,6 +1103,18 @@ async fn console_url(app: AppHandle, state: tauri::State<'_, AppState>) -> Resul
         .map_err(Problem::failed)
 }
 
+/// 正在出声的程序（设置 → 本机的"远程声音里不包括"从里面选；Windows，别的系统是空的）。
+/// 主窗口和被控端在同一个登录会话里，直接在这里列
+#[tauri::command]
+async fn audio_apps() -> Vec<String> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(host::audio::exclude::audio_apps)
+        .await
+        .unwrap_or_default();
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
 /// 读取本机剪贴板文本（用于"粘贴到远端"）
 #[tauri::command]
 fn clipboard_text() -> Result<String, Problem> {
@@ -1302,6 +1338,7 @@ pub fn run() {
             set_theme,
             set_look,
             set_software_cursor,
+            audio_apps,
             host_state,
             read_terminal,
             virtual_display_gpus,

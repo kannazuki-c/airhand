@@ -73,6 +73,17 @@ pub struct HostStatus {
     /// Windows、macOS：被控端的防窥策略，Windows 还可选择防窥方式。
     #[serde(default)]
     pub privacy_settings: Option<PrivacySettings>,
+    /// Windows：远程声音里不包括的程序（设置 → 本机，见 `host::audio::exclude`）。`None`：这个系统不能排除、
+    /// 旧版服务、被控端还没启动，设置里不显示这一项
+    #[serde(default)]
+    pub audio_exclude: Option<AudioExclude>,
+}
+
+/// 远程声音里不包括哪个程序
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioExclude {
+    /// 程序的文件名（例如 `QQ.exe`）；`None`：都包括
+    pub app: Option<String>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +119,7 @@ impl Default for HostStatus {
             usb_keyboard_mouse: None,
             virtual_display_gpu: None,
             privacy_settings: None,
+            audio_exclude: None,
         }
     }
 }
@@ -183,6 +195,7 @@ pub struct HostView {
     pub usb_keyboard_mouse: Option<bool>,
     pub virtual_display_gpu: Option<String>,
     pub privacy_settings: Option<PrivacySettings>,
+    pub audio_exclude: Option<AudioExclude>,
     pub prevent_sleep: Option<bool>,
     /// macOS：远程控制时暂停隔空投送
     pub pause_awdl: Option<AwdlView>,
@@ -291,6 +304,7 @@ impl HostView {
             usb_keyboard_mouse: h.usb_keyboard_mouse,
             virtual_display_gpu: h.virtual_display_gpu.clone(),
             privacy_settings: h.privacy_settings,
+            audio_exclude: h.audio_exclude.clone(),
             prevent_sleep: h.prevent_sleep,
             pause_awdl: awdl(),
             permissions: permissions(hosting),
