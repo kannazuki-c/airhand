@@ -41,21 +41,22 @@
     radial-gradient(50% 60% at 100% 100%, color-mix(in srgb, var(--deco) 11%, transparent), transparent 72%);
 }
 :root[data-backdrop="glow"]:not([data-accent]) .main > .home::before { opacity: 0.6; }
+/* 远程控制、本机、我的设备各是一张卡片，中间留空 */
 .home-inner {
   flex: none;
   width: min(1080px, 100%);
   margin-inline: auto;
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.home-inner > .card {
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--glass-surface);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), var(--shadow);
 }
 .home-inner.controller-only { margin-block: auto; }
-.home-inner > :nth-child(2) {
-  border-inline-start: 1px solid var(--border);
-}
 .main > .home:has(.with-host) { padding-block: 28px; }
 .with-host .card { padding: 24px; }
 .with-host .connect-form { gap: 18px; }
@@ -358,11 +359,10 @@
 /* 设备：Web 只有本次访问的记录，多条时只滚动列表；桌面端在下方展开。 */
 .with-host .devices {
   grid-column: 1 / -1;
-  border-top: 1px solid var(--border);
   gap: 14px;
   padding-block: 18px;
 }
-/* "我的设备"是大卡片底部的一节，标题比上面两张卡片的小一档；数量是灰色小标签 */
+/* "我的设备"标题比上面两张卡片的小一档；数量是灰色小标签 */
 .devices .card-title { font-size: 1.1rem; }
 .devices .count {
   color: var(--text-2);
@@ -495,7 +495,6 @@
 @media (width < 760px) {
   .home-inner { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
   .home-inner.controller-only { margin-block: 0; }
-  .home-inner > :nth-child(2) { border-inline-start: none; border-top: 1px solid var(--border); }
   .controller-only .device-grid { max-height: none; }
   .main > .home { padding: 16px 12px 24px; }
   .connect-form { gap: 18px; }

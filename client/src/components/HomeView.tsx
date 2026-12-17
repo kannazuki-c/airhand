@@ -67,6 +67,9 @@ function ThisDevice({ host }: { host: HostState | null }) {
           )}
         </div>
       </header>
+      {host && <HostAlerts host={host} />}
+      {/* 控制码、配对码固定在上面，被控制时正在控制的设备列在下面 */}
+      {running && <Codes host={host} />}
       {running && host.controllers.length > 0 && <Controllers host={host} />}
       {running && count > 0 && (
         <>
@@ -80,8 +83,6 @@ function ThisDevice({ host }: { host: HostState | null }) {
           )}
         </>
       )}
-      {host && <HostAlerts host={host} />}
-      {running && <Codes host={host} />}
       {running && host.controllers.length === 0 && (
         <p className="card-foot"><IconShieldCheck size={17} />{t("host.share")}</p>
       )}
@@ -218,7 +219,7 @@ function Codes({ host }: { host: HostState }) {
   );
 }
 
-/** 控制者和断开操作始终放在本机控制码上方，避免被长权限提示挤到屏幕外。 */
+/** 正在控制本机的设备和断开操作，在控制码、配对码下面 */
 function Controllers({ host }: { host: HostState }) {
   const t = useT();
   const list = host.controllers;

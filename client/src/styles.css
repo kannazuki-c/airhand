@@ -3277,7 +3277,7 @@ label.row-title {
     --glass-surface: rgb(25 25 28 / 0.88);
     --glass-border: rgb(255 255 255 / 0.1);
   }
-  .home-inner,
+  .home-inner > .card,
   .popover,
   .dialog {
     -webkit-backdrop-filter: blur(18px) saturate(145%);
