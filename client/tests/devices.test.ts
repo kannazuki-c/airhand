@@ -82,11 +82,12 @@ test("音画同步、同时显示所有显示器、播放远程声音按设备�
   const a = seen("111111");
   const b = seen("222222");
   let list = remember(remember([], a, 1), b, 2);
-  list = patchDevice(list, a, { avSync: true, allDisplays: true, audioOff: true });
+  list = patchDevice(list, a, { avSync: true, allDisplays: true, audioOff: true, clipboardOff: true });
   list = remember(list, a, 3);
   const get = (code: string) => list.find((d) => d.code === code)!;
   assert.deepEqual([get("111111").avSync, get("111111").allDisplays, get("111111").audioOff], [true, true, true]);
   assert.deepEqual([get("222222").avSync, get("222222").allDisplays, get("222222").audioOff], [false, false, false]);
+  assert.deepEqual([get("111111").clipboardOff, get("222222").clipboardOff], [true, false]);
   list = patchDevice(list, a, { avSync: false, allDisplays: false });
   assert.deepEqual([get("111111").avSync, get("111111").allDisplays], [false, false]);
 });

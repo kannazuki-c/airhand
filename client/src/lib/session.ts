@@ -281,7 +281,7 @@ export class RemoteSession implements GamepadTarget {
   /** 按设备记住的偏好，只在对方报告 mac 平台时用于输入 */
   swapCtrlCommand = false;
   onInputSettingsChange: ((s: RemoteSession) => void) | null = null;
-  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff">) => void) | null = null;
+  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff">) => void) | null = null;
   /** 系统快捷键只对本次连接生效（包括它的独立窗口），不影响其它电脑。 */
   shortcutMode: ShortcutMode = "fullscreen";
 
@@ -419,6 +419,10 @@ export class RemoteSession implements GamepadTarget {
         this.avSync = saved.avSync ?? false;
         this.allDisplays = !this.extension && (saved.allDisplays ?? false);
         this.audioEnabled = !(saved.audioOff ?? false);
+        // 剪贴板：远程桌面时直接用；仅观看时不同步，记着恢复控制时用
+        const clipboard = !(saved.clipboardOff ?? false);
+        if (mode === "desktop") this.clipboardSync = clipboard;
+        else this.resumeClipboard = clipboard;
       }
     }
     this.pairing = pairing ?? null;
@@ -2152,6 +2156,7 @@ export class RemoteSession implements GamepadTarget {
     if (this.viewOnly) return;
     this.clipboardSync = v;
     if (this.sid !== null) this.command({ cmd: "clipboardSync", sid: this.sid, enabled: v });
+    if (this.mode === "desktop") this.onDisplaySettingsChange?.({ clipboardOff: !v });
     this.emit();
   }
 
