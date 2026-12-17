@@ -439,11 +439,19 @@
   font-size: .95rem;
   line-height: 1.65;
 }
-.devices-empty h3 { color: var(--text); font-size: 1.1rem; margin-bottom: 5px; }
-.devices-empty p { text-wrap: pretty; max-width: 24em; }
-.devices-empty img { width: min(184px, 75%); height: auto; }
-.with-host .devices-empty { flex-direction: row; gap: 24px; text-align: left; }
-.with-host .devices-empty img { width: 140px; }
+.devices-empty h3 { color: var(--text); font-size: 1rem; font-weight: 600; margin-bottom: 2px; }
+.devices-empty p { text-wrap: pretty; max-width: 24em; font-size: .9rem; }
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--hover);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.with-host .devices-empty { padding-block: 10px 6px; }
 .with-host .devices-empty p { max-width: 40em; }
 .device-search {
   flex: 1 1 164px;
@@ -551,7 +559,6 @@
   .controller-only .device-grid { max-height: none; }
   .main > .home { padding: 16px 12px 24px; }
   .connect-form { gap: 18px; }
-  .devices-empty img { width: 148px; }
 }
 @container card (width < 330px) {
   .big-code { font-size: 28px; }
@@ -563,8 +570,6 @@
   .code-entry input:placeholder-shown { font-size: 16px; }
   .paste-btn { padding-inline: 8px; }
   .device-open .avatar, .paste-btn svg { display: none; }
-  .with-host .devices-empty { flex-direction: column; text-align: center; gap: 8px; }
-  .devices-empty img { max-width: 120px; }
 }
 @media (pointer: coarse) {
   .choices label > span, .paste-btn, .pairing-code, .device-search input { min-height: 44px; }

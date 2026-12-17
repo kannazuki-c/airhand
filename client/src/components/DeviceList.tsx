@@ -8,7 +8,6 @@ import { sessionStateText } from "../lib/messages";
 import { matchPreset, presetName, presetSettings } from "../lib/presets";
 import type { DesktopMode, RemoteSession } from "../lib/session";
 import { isDesktop, selectedRelay, useSession, useStore } from "../lib/store";
-import devicesIllustration from "./devices.svg";
 import { IconAppWindow, IconExtension, IconEye, IconHistory, IconMonitor, IconPencil, IconSearch, IconTerminal, IconTrash } from "./Icons";
 import { OsIcon } from "./OsIcons";
 
@@ -93,7 +92,8 @@ export function DeviceList() {
         </div>
       ) : (
         <div className="devices-empty">
-          <img src={devicesIllustration} width="252" height="158" alt="" />
+          {/* 和其他地方一样克制：灰色小图标，不用彩色插画 */}
+          <span className="empty-icon"><IconHistory size={20} /></span>
           <div>
             <h3>{t("devices.none")}</h3>
             {saved && <p>{t("devices.empty")}</p>}
