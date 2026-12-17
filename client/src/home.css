@@ -308,7 +308,6 @@
   opacity: 0;
   cursor: text;
 }
-.code-entry.otp .paste-btn { min-height: 40px; }
 .paste-btn, .copy-action {
   display: inline-flex;
   align-items: center;

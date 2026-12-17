@@ -1,8 +1,7 @@
 // 一个表单、一个提交入口。切换标签时保留草稿，切换目标时绝不复用上一台设备的配对码。
 import { useEffect, useRef, useState } from "react";
-import { cancelConnect, openSession, openTerminal, resetDraft } from "../lib/actions";
+import { cancelConnect, openSession, openTerminal } from "../lib/actions";
 import { watchLocalScreen } from "../lib/local-screen";
-import { api } from "../lib/api";
 import { bestCodec } from "../lib/codec";
 import {
   codeDigits, extensionResolution, followsScreen, ORIENTATIONS, oriented, pasteCodes, requestsPairing,
@@ -13,7 +12,7 @@ import { useT, type MsgKey } from "../lib/i18n";
 import { problemText } from "../lib/messages";
 import { CODEC_LABEL, PRESETS, presetDesc, presetName, presetSettings } from "../lib/presets";
 import { selectedRelay, store, useStore } from "../lib/store";
-import { IconAppWindow, IconArrowRight, IconClipboard, IconClose, IconExtension, IconEye, IconInfo, IconMonitor, IconTerminal, IconWarn } from "./Icons";
+import { IconAppWindow, IconArrowRight, IconExtension, IconEye, IconInfo, IconMonitor, IconTerminal, IconWarn } from "./Icons";
 
 const MODES = [
   ["desktop", IconMonitor], ["viewOnly", IconEye], ["extension", IconExtension], ["application", IconAppWindow], ["terminal", IconTerminal],
@@ -170,19 +169,6 @@ export function ConnectCard() {
     codeInput.current?.focus();
   };
 
-  const readClipboard = async () => {
-    const draft = store.get().draft;
-    try {
-      const text = await api.localClipboardText();
-      // 授权剪贴板期间用户可能已经换了目标或离开主页。
-      if (codeInput.current && draft === store.get().draft) paste(text, 0, code.length);
-    } catch {
-      if (!codeInput.current || draft !== store.get().draft) return;
-      setFeedback("connect.pasteDenied");
-      codeInput.current?.focus();
-    }
-  };
-
   const connect = () => {
     if (busy || saving || !online) return;
     if (feedback === "connect.pasteInvalid") {
@@ -278,20 +264,6 @@ export function ConnectCard() {
                 if (next !== code || feedback) changeCode(next);
               }} />
             </div>
-            {code ? (
-              <button type="button" className="icon-btn" disabled={busy} title={t("connect.clear")} aria-label={t("connect.clear")}
-                onClick={() => {
-                  setFeedback(null);
-                  setPairingError(false);
-                  setEditingPairing(false);
-                  resetDraft();
-                  codeInput.current?.focus();
-                }}><IconClose size={18} /></button>
-            ) : (
-              <button type="button" className="paste-btn" disabled={busy} onClick={readClipboard}>
-                <IconClipboard size={15} />{t("connect.paste")}
-              </button>
-            )}
           </div>
           {feedback && <p className="field-error" role="alert" id="code-feedback">{t(feedback)}</p>}
         </div>
