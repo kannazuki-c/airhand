@@ -97,6 +97,16 @@ function DisplayIsland({ s }: { s: RemoteSession }) {
     <div className="display-island" role="group" aria-label={t("session.island")}>
       {item(null, t("session.sideBySide"))}
       {[...list].sort((a, b) => a - b).map((i) => item(i, t("session.display", { n: i + 1 })))}
+      {s.cursorTracked && (
+        <>
+          <span className="island-sep" aria-hidden />
+          <button type="button" className={s.followCursor ? "active" : ""} aria-pressed={s.followCursor}
+            title={t("session.followCursorHint")}
+            onClick={() => { s.setFollowCursor(!s.followCursor); s.focus(); }}>
+            {t("session.followCursor")}
+          </button>
+        </>
+      )}
     </div>
   );
 }

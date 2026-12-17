@@ -2514,6 +2514,7 @@ mod tests {
             all_displays: false,
             audio_off: false,
             clipboard_off: false,
+            follow_cursor: false,
             view_style: Some(crate::devices::ViewStyle::Native { percent: 75 }),
             virtual_display: Some(airhand_proto::session::VirtualDisplaySettings {
                 scale: 125,

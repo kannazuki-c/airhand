@@ -2414,6 +2414,7 @@ label.row-title {
   background: transparent;
   white-space: nowrap;
 }
+.display-island .island-sep { width: 1px; margin: 5px 3px; background: var(--border); }
 .display-island button:hover { color: var(--text); background: var(--hover); }
 .display-island button.active { color: var(--text); background: var(--seg-active); box-shadow: var(--shadow-sm); font-weight: 600; }
 .canvas-host.native {
@@ -2444,6 +2445,8 @@ label.row-title {
 }
 /* 强调一个显示器时，其他的缩略图只看不操作 */
 .remote-canvas.passive { cursor: default; }
+/* 对方在操作时，他的鼠标所在的显示器描边 */
+.remote-canvas.cursor-here { outline: 2px solid var(--primary-text); outline-offset: -2px; }
 .annotation-surface {
   position: absolute;
   inset: 0;

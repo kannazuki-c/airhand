@@ -12,6 +12,7 @@ struct Image {
 pub(super) struct CursorReceiver {
     visibility: CursorVisibility,
     wanted: Option<CursorRef>,
+    stream: Option<u8>,
     slots: Vec<Option<Image>>,
 }
 
@@ -20,6 +21,7 @@ impl Default for CursorReceiver {
         Self {
             visibility: CursorVisibility::Shown,
             wanted: None,
+            stream: None,
             slots: (0..CURSOR_SLOTS).map(|_| None).collect(),
         }
     }
@@ -30,8 +32,10 @@ impl CursorReceiver {
         &mut self,
         visibility: CursorVisibility,
         shape: Option<CursorRef>,
+        stream: Option<u8>,
     ) -> CursorState {
         self.visibility = visibility;
+        self.stream = stream;
         self.wanted = shape.filter(|r| r.slot < CURSOR_SLOTS);
         self.current()
     }
@@ -74,6 +78,7 @@ impl CursorReceiver {
         CursorState {
             visibility: self.visibility,
             shape,
+            stream: self.stream,
         }
     }
 }
@@ -100,13 +105,13 @@ mod tests {
             slot: 0,
             generation: 1,
         };
-        assert!(c.update(Shown, Some(r)).shape.is_none());
-        let hidden = c.update(Hidden, Some(r));
+        assert!(c.update(Shown, Some(r), None).shape.is_none());
+        let hidden = c.update(Hidden, Some(r), None);
         assert!(hidden.visibility == Hidden && hidden.shape.is_none());
         let arrival = c.image(r, image(1)).unwrap();
         assert_eq!(arrival.visibility, Hidden);
         assert_eq!(arrival.shape.unwrap().image, Some(image(1)));
-        let shown = c.update(InFrame, Some(r));
+        let shown = c.update(InFrame, Some(r), None);
         assert_eq!(shown.visibility, InFrame);
         assert!(
             shown.shape.unwrap().image.is_none(),
@@ -125,12 +130,12 @@ mod tests {
             slot: 0,
             generation: 2,
         };
-        c.update(Shown, Some(new));
+        c.update(Shown, Some(new), None);
         assert!(c.image(old, image(1)).is_none());
         let fresh = c.image(new, image(2)).unwrap();
         assert_eq!(fresh.shape.unwrap().image, Some(image(2)));
         assert!(c.image(old, image(1)).is_none());
-        assert!(c.update(Hidden, Some(old)).shape.is_none());
+        assert!(c.update(Hidden, Some(old), None).shape.is_none());
     }
 
     #[test]
@@ -147,11 +152,11 @@ mod tests {
         assert!(c.image(a, image(1)).is_none());
         assert!(c.image(b, image(2)).is_none());
         assert_eq!(
-            c.update(Shown, Some(b)).shape.unwrap().image,
+            c.update(Shown, Some(b), None).shape.unwrap().image,
             Some(image(2))
         );
         assert_eq!(
-            c.update(Shown, Some(a)).shape.unwrap().image,
+            c.update(Shown, Some(a), None).shape.unwrap().image,
             Some(image(1))
         );
         assert!(
@@ -170,7 +175,7 @@ mod tests {
                 Some(CursorRef {
                     slot: 255,
                     generation: 7
-                })
+                }), None
             )
             .shape
             .is_none()

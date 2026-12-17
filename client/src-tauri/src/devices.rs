@@ -19,6 +19,7 @@
 //! `swap_ctrl_command = true`：操作这台 Mac 时互换 Ctrl 和 Command；默认关闭。
 //! `av_sync = true`：音画同步；`all_displays = true`：同时显示对方所有的显示器。都是默认关闭，关着时不写。
 //! `audio_off = true`：不播放远程声音（默认播放）。`clipboard_off = true`：不同步剪贴板（默认同步）。
+//! `follow_cursor = true`：多屏时跟随对方的鼠标强调显示器（默认关闭）。
 //!
 //! `host_key` 是那台电脑的端到端加密公钥（第一次连上时记下，见 `airhand_link::controller` 的"端到端加密"）：
 //! 之后只认它，对不上就警告。是公钥，不用加密。
@@ -93,6 +94,9 @@ pub struct Device {
     /// 不同步剪贴板（会话里的剪贴板菜单，默认同步）
     #[serde(default)]
     pub clipboard_off: bool,
+    /// 多屏时跟随对方的鼠标强调显示器（底部岛台上的开关）
+    #[serde(default)]
+    pub follow_cursor: bool,
     #[serde(default)]
     pub view_style: Option<ViewStyle>,
     /// 普通桌面的虚拟屏请求。Windows 读回的实际值、扩展屏的握手尺寸都不保存在这里。
@@ -240,6 +244,7 @@ fn from_table(t: &Table) -> Option<Device> {
         all_displays: t.get("all_displays").and_then(Item::as_bool) == Some(true),
         audio_off: t.get("audio_off").and_then(Item::as_bool) == Some(true),
         clipboard_off: t.get("clipboard_off").and_then(Item::as_bool) == Some(true),
+        follow_cursor: t.get("follow_cursor").and_then(Item::as_bool) == Some(true),
         view_style: t.get("view_style").and_then(view_style_from),
         virtual_display: t.get("virtual_display").and_then(virtual_display_from),
         host_key: t.get("host_key").and_then(Item::as_str).and_then(host_key),
@@ -380,6 +385,9 @@ pub fn to_table(d: &Device) -> Option<Table> {
     if d.clipboard_off {
         t["clipboard_off"] = toml_edit::value(true);
     }
+    if d.follow_cursor {
+        t["follow_cursor"] = toml_edit::value(true);
+    }
     if let Some(style) = d.view_style.filter(ViewStyle::valid) {
         let mut it = InlineTable::new();
         match style {
@@ -502,6 +510,7 @@ mod tests {
             all_displays: true,
             audio_off: true,
             clipboard_off: true,
+            follow_cursor: true,
             view_style: Some(ViewStyle::Native { percent: 150 }),
             virtual_display: Some(VirtualDisplaySettings {
                 width: 2560,
@@ -558,6 +567,7 @@ mod tests {
             all_displays: false,
             audio_off: false,
             clipboard_off: false,
+            follow_cursor: false,
             view_style: None,
             virtual_display: None,
             last_used: 0,
@@ -571,6 +581,8 @@ mod tests {
         assert!(!bare_table.contains_key("audio_off"));
         assert!(!bare_table.contains_key("clipboard_off"));
         assert!(t.to_string().contains("clipboard_off = true"));
+        assert!(!bare_table.contains_key("follow_cursor"));
+        assert!(t.to_string().contains("follow_cursor = true"));
         assert!(t.to_string().contains("audio_off = true"));
         assert!(t.to_string().contains("av_sync = true"));
         assert!(t.to_string().contains("all_displays = true"));

@@ -395,6 +395,8 @@ export interface SavedDevice {
   audioOff?: boolean;
   /** 不同步剪贴板，默认同步 */
   clipboardOff?: boolean;
+  /** 多屏时跟随对方的鼠标强调显示器，默认关闭 */
+  followCursor?: boolean;
   /** 远程桌面的本地显示方式。默认适应窗口不记，原始大小是 100%。 */
   viewStyle?: { mode: "localFit" } | { mode: "native"; percent: number } | null;
   /** 用户在普通桌面应用的虚拟屏设置，不是 Windows 读回的实际值。 */

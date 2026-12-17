@@ -329,6 +329,7 @@ mod tests {
                 slot,
                 generation: 1,
             }),
+            stream: None,
         }
     }
 
@@ -520,7 +521,8 @@ mod tests {
             messages[0],
             HostMsg::Cursor {
                 visibility: CursorVisibility::Hidden,
-                shape: Some(CursorRef { slot: 2, .. })
+                shape: Some(CursorRef { slot: 2, .. }),
+                ..
             }
         ));
     }

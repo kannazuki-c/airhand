@@ -369,6 +369,7 @@ fn fixture() -> Value {
             slot: 7,
             image: Some(shape.clone()),
         }),
+        stream: None,
     });
     let cached = media::cursor_packet(&CursorState {
         visibility: CursorVisibility::Shown,
@@ -376,18 +377,22 @@ fn fixture() -> Value {
             slot: 7,
             image: None,
         }),
+        stream: None,
     });
     let hidden = media::cursor_packet(&CursorState {
         visibility: CursorVisibility::Hidden,
         shape: None,
+        stream: None,
     });
-    // 画在画面里的光标（被控端改用了软件光标）：界面照常用绝对坐标，本地光标看设置；形状换成槽位里已有的
+    // 画在画面里的光标（被控端改用了软件光标）：界面照常用绝对坐标，本地光标看设置；形状换成槽位里已有的。
+    // 同时看好几个显示器：光标在第 1 路的显示器上
     let drawn = media::cursor_packet(&CursorState {
         visibility: CursorVisibility::InFrame,
         shape: Some(CursorSlot {
             slot: 7,
             image: None,
         }),
+        stream: Some(1),
     });
     // 以后的版本在头里加了一个 8 字节的扩展（类型 0xee、长度 6，头的长度是 32）：
     // 负载照样从头的长度处开始，不认识的扩展跳过
@@ -445,7 +450,7 @@ fn fixture() -> Value {
             },
             {
                 "name": "cursor drawn in the frame", "hex": hex(&drawn), "kind": 2, "visible": true, "inFrame": true, "slot": 7, "cached": true,
-                "shape": null, "payload": ""
+                "shape": null, "stream": 1, "payload": ""
             },
             {
                 "name": "audio with a longer header from a newer version", "hex": hex(&longer),

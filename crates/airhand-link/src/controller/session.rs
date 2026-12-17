@@ -907,8 +907,12 @@ pub(super) async fn run(
                     }
                     return Err(Problem::from(reason).into());
                 }
-                HostMsg::Cursor { visibility, shape } => {
-                    let state = cursor.update(visibility, shape);
+                HostMsg::Cursor {
+                    visibility,
+                    shape,
+                    stream,
+                } => {
+                    let state = cursor.update(visibility, shape, stream);
                     out.packet(media::cursor_packet(&state))
                         .map_err(|_| ui_closed())?;
                 }

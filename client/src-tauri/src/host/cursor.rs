@@ -62,7 +62,9 @@ impl SharedCursor {
                 return Ok(Reported::Ignored);
             }
         }
-        self.cache.send(out, visibility, shape)?;
+        // 光标在哪一路的显示器上：控制端据此描边、跟随（只有一路时不用说）
+        let at = if self.streams > 1 { self.owner } else { None };
+        self.cache.send(out, visibility, shape, at)?;
         Ok(Reported::Sent)
     }
 }
@@ -111,5 +113,29 @@ mod tests {
         // 只剩一路：它报什么发什么
         c.set_streams(1);
         assert_eq!(c.report(0, false, &out, Shown, None), Ok(Reported::Sent));
+    }
+
+    /// 两路画面时告诉控制端光标在第几路（描边、跟随）；不在看的显示器上、只有一路时不说
+    #[test]
+    fn tells_which_stream_has_the_cursor() {
+        let (out, mut control, _bulk) = queue::channel();
+        let mut c = SharedCursor::default();
+        let stream = |control: &mut queue::LaneReceiver| -> Vec<Option<u8>> {
+            std::iter::from_fn(|| control.try_recv())
+                .map(|b| match framing::decode_known(&b[framing::PREFIX..]).unwrap() {
+                    HostMsg::Cursor { stream, .. } => stream,
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        };
+        use CursorVisibility::*;
+        c.set_streams(2);
+        c.report(1, true, &out, Shown, None).unwrap();
+        assert_eq!(stream(&mut control), [Some(1)]);
+        c.report(1, false, &out, Shown, None).unwrap();
+        assert_eq!(stream(&mut control), [None]);
+        c.set_streams(1);
+        c.report(0, true, &out, Shown, None).unwrap();
+        assert_eq!(stream(&mut control), [None]);
     }
 }

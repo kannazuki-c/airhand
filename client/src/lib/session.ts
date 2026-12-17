@@ -117,6 +117,10 @@ const BACKGROUND_FPS = 5;
 const MIN_BITRATE_KBPS = 100;
 /** 一个会话最多同时看几个显示器（airhand_proto::MAX_STREAMS） */
 const MAX_STREAMS = 4;
+/** 这边多久没动鼠标键盘，就当是对方在操作（描边、跟随对方的鼠标） */
+const REMOTE_DRIVING_MS = 1500;
+/** 跟随对方的鼠标：在一个显示器上停这么久才强调它 */
+const FOLLOW_DELAY_MS = 300;
 /** 一个光标形状按几种比例生成的图片留着（主窗口和弹出窗口里的比例可能不一样） */
 const MADE_CURSORS = 4;
 /** 显示区域的大小停下来这么久才按新大小请求分辨率（拖动窗口边框时不要每一下都让对方重建编码器） */
@@ -192,6 +196,13 @@ export class RemoteSession implements GamepadTarget {
   focusName: string | null = null;
   /** 正在强调的是第几路（主窗口里）；没在强调时为 -1。其他几路只看不操作 */
   private focusStream = -1;
+  /** 对方的光标在第几路画面的显示器上（被控端说的；旧版本的被控端不说时为 null） */
+  private cursorStream: number | null = null;
+  /** 被控端会说光标在第几路（新版本）：岛台上才有"跟随对方"的开关 */
+  cursorTracked = false;
+  /** 跟随对方的鼠标：对方在操作时，他的鼠标到了哪个显示器就强调哪个（岛台上的开关，按设备记住） */
+  followCursor = false;
+  private followTimer: number | undefined;
   hostCodecs: Codec[] = ["h264"];
   /** 对方报告的平台（hello 之前为 null，这时按 hostOs 猜） */
   hostPlatform: Platform | null = null;
@@ -283,7 +294,7 @@ export class RemoteSession implements GamepadTarget {
   /** 按设备记住的偏好，只在对方报告 mac 平台时用于输入 */
   swapCtrlCommand = false;
   onInputSettingsChange: ((s: RemoteSession) => void) | null = null;
-  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff">) => void) | null = null;
+  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff" | "followCursor">) => void) | null = null;
   /** 系统快捷键只对本次连接生效（包括它的独立窗口），不影响其它电脑。 */
   shortcutMode: ShortcutMode = "fullscreen";
 
@@ -421,6 +432,7 @@ export class RemoteSession implements GamepadTarget {
         this.avSync = saved.avSync ?? false;
         this.allDisplays = !this.extension && (saved.allDisplays ?? false);
         this.audioEnabled = !(saved.audioOff ?? false);
+        this.followCursor = saved.followCursor ?? false;
         // 剪贴板：远程桌面时直接用；仅观看时不同步，记着恢复控制时用
         const clipboard = !(saved.clipboardOff ?? false);
         if (mode === "desktop") this.clipboardSync = clipboard;
@@ -793,6 +805,7 @@ export class RemoteSession implements GamepadTarget {
     this.input.dispose();
     this.view.dispose();
     clearTimeout(this.viewTimer);
+    clearTimeout(this.followTimer);
     if (this.sid !== null) this.command({ cmd: "disconnect", sid: this.sid });
     this.sid = null;
     this.state = "closed";
@@ -1047,9 +1060,10 @@ export class RemoteSession implements GamepadTarget {
 
   /** 光标包（可能是更大的缓冲区中的一段：前面还有 4 字节的 ch） */
   private onCursor(pkt: Uint8Array) {
-    if (this.viewOnly) return; // 对方把真实光标画在画面里，不跟随本机指针。
     const dv = new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength);
     const c = media.cursorHeader(dv);
+    this.onCursorStream(c.stream);
+    if (this.viewOnly) return; // 对方把真实光标画在画面里，不跟随本机指针。
     // 负载从头里写的长度处开始（以后的版本可能把头加长）
     const rgba = media.payload(pkt, dv);
     this.cursorVisible = c.visible;
@@ -1252,6 +1266,7 @@ export class RemoteSession implements GamepadTarget {
       box = placed;
     }
     if (main.length < 2) this.focusStream = -1;
+    this.markCursorStream();
     const ss = this.screen.style;
     ss.width = `${box.w / dpr}px`;
     ss.height = `${box.h / dpr}px`;
@@ -1790,7 +1805,9 @@ export class RemoteSession implements GamepadTarget {
   /** 音画同步、同时显示所有显示器、播放远程声音按设备记住（远程桌面和仅观看） */
   private rememberViewPrefs() {
     if (this.mode === "desktop" || this.viewOnly) {
-      this.onDisplaySettingsChange?.({ avSync: this.avSync, allDisplays: this.allDisplays, audioOff: !this.audioEnabled });
+      this.onDisplaySettingsChange?.({
+        avSync: this.avSync, allDisplays: this.allDisplays, audioOff: !this.audioEnabled, followCursor: this.followCursor,
+      });
     }
   }
 
@@ -1886,6 +1903,58 @@ export class RemoteSession implements GamepadTarget {
     this.wantName = d.name;
     this.updateView(true);
     if (wasAll) this.rememberViewPrefs();
+    this.emit();
+  }
+
+  /** 是对方在操作（不是这边）：这边仅观看，或者这边 1.5 秒没动过鼠标键盘。猜的：被控端分不清光标是谁动的 */
+  private get remoteDriving(): boolean {
+    return this.viewOnly || performance.now() - this.input.lastActive > REMOTE_DRIVING_MS;
+  }
+
+  /** 被控端说了光标在第几路：对方在操作时给那一路描边；开着跟随时停一会儿就强调它 */
+  private onCursorStream(stream: number | null) {
+    this.cursorStream = stream;
+    if (stream !== null && !this.cursorTracked) {
+      this.cursorTracked = true;
+      this.emit();
+    }
+    this.markCursorStream();
+    if (!this.followCursor || stream === null || !this.remoteDriving) {
+      clearTimeout(this.followTimer);
+      this.followTimer = undefined;
+      return;
+    }
+    const display = this.shown[stream];
+    const name = this.displays[display]?.name;
+    if (name === undefined || name === this.focusName || !this.islandDisplays.includes(display)) {
+      clearTimeout(this.followTimer);
+      this.followTimer = undefined;
+      return;
+    }
+    // 停一会儿再换：划过显示器的边时不来回跳
+    clearTimeout(this.followTimer);
+    this.followTimer = window.setTimeout(() => {
+      this.followTimer = undefined;
+      if (this.disposed || this.cursorStream !== stream || !this.followCursor) return;
+      this.setFocusDisplay(display);
+    }, FOLLOW_DELAY_MS);
+  }
+
+  /** 对方在操作时，他的鼠标所在的那一路画面描边（只有好几路拼在一起时） */
+  private markCursorStream() {
+    const mark = this.streamCount > 1 && this.remoteDriving ? this.cursorStream : null;
+    this.canvases.forEach((c, i) => c.classList?.toggle("cursor-here", i === mark && !this.canvasHome[i]));
+  }
+
+  /** 跟随对方的鼠标（岛台上的开关） */
+  setFollowCursor(on: boolean) {
+    if (this.followCursor === on) return;
+    this.followCursor = on;
+    if (!on) {
+      clearTimeout(this.followTimer);
+      this.followTimer = undefined;
+    } else this.onCursorStream(this.cursorStream);
+    this.rememberViewPrefs();
     this.emit();
   }
 

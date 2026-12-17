@@ -378,13 +378,14 @@
     },
     {
       "cached": true,
-      "hex": "020d07180000000000000000000000000000000000000000",
+      "hex": "021d07180100000000000000000000000000000000000000",
       "inFrame": true,
       "kind": 2,
       "name": "cursor drawn in the frame",
       "payload": "",
       "shape": null,
       "slot": 7,
+      "stream": 1,
       "visible": true
     },
     {

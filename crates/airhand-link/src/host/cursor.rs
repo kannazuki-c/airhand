@@ -41,11 +41,13 @@ impl Default for CursorCache {
 impl CursorCache {
     /// 发送光标的最新状态：控制端还没有的形状先把图像排进大块通道，可见性和形状引用走控制通道（只留最新值）。
     /// 大块通道排满了（返回 `Err(Full)`）时可见性照样发出去，形状保持上一个，图像下一轮再试
+    /// `stream`：同时发好几路时光标在第几路的显示器上（见 `HostMsg::Cursor`）
     pub fn send(
         &mut self,
         out: &Outbox,
         visibility: CursorVisibility,
         shape: Option<&CursorShape>,
+        stream: Option<u8>,
     ) -> Result<(), SendError> {
         let mut result = Ok(());
         if let Some(shape) = shape {
@@ -67,6 +69,7 @@ impl CursorCache {
         out.send(&HostMsg::Cursor {
             visibility,
             shape: self.current,
+            stream,
         })?;
         result
     }
@@ -134,7 +137,7 @@ mod tests {
         let (out, mut control, mut bulk) = super::super::queue::channel();
         let mut cache = CursorCache::default();
         cache
-            .send(&out, CursorVisibility::Shown, Some(&shape(1)))
+            .send(&out, CursorVisibility::Shown, Some(&shape(1)), None)
             .unwrap();
         assert!(matches!(
             decode(&bulk.try_recv().unwrap()),
@@ -144,27 +147,29 @@ mod tests {
             decode(&control.try_recv().unwrap()),
             HostMsg::Cursor {
                 visibility: CursorVisibility::Shown,
-                shape: Some(_)
+                shape: Some(_),
+                stream: None,
             }
         ));
         for _ in 0..32 {
             out.send(&HostMsg::Clipboard { text: "x".into() }).unwrap();
         }
         assert_eq!(
-            cache.send(&out, CursorVisibility::Hidden, Some(&shape(2))),
+            cache.send(&out, CursorVisibility::Hidden, Some(&shape(2)), None),
             Err(SendError::Full)
         );
         // 可见性到了；形状还是控制端已经有的那一个
         let HostMsg::Cursor {
             visibility: CursorVisibility::Hidden,
             shape: Some(kept),
+            ..
         } = decode(&control.try_recv().unwrap())
         else {
             panic!()
         };
         while bulk.try_recv().is_some() {}
         cache
-            .send(&out, CursorVisibility::Hidden, Some(&shape(2)))
+            .send(&out, CursorVisibility::Hidden, Some(&shape(2)), None)
             .unwrap();
         let HostMsg::CursorImage { reference, image } = decode(&bulk.try_recv().unwrap()) else {
             panic!()

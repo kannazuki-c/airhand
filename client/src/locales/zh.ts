@@ -463,6 +463,8 @@ export default {
   "session.allDisplays": "全部显示器",
   "session.island": "强调哪个显示器",
   "session.sideBySide": "并排",
+  "session.followCursor": "跟随对方",
+  "session.followCursorHint": "对方在操作时，他的鼠标到了哪个显示器就放大哪个（你在操作时不跟随）",
   "session.showAll": "同时显示所有显示器",
   "session.showAllHint": "每个显示器一路画面，按对方桌面上的位置拼在一起，鼠标移到哪一块就操作哪个显示器",
   "session.showAllLimit": "最多同时显示 {n} 个显示器（对方的上限）",

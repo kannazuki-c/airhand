@@ -309,8 +309,12 @@ export class RemoteInput {
     if (at) this.cursor.repoint(this.lastPointer);
   }
 
+  /** 最后一次发出用户自己的操作（不算"松开所有按键"）是什么时候（performance.now()）：会话据此判断是不是这边在操作 */
+  lastActive = -Infinity;
+
   enqueue(events: InputEvent[], urgent: boolean) {
     if (!this.connected()) return;
+    if (events.some((e) => e.type !== "releaseAll")) this.lastActive = performance.now();
     for (const event of events) {
       const last = this.queue[this.queue.length - 1];
       // 连续的绝对移动只留最后一个，连续的相对移动加起来（不越过点击和按键）；同一个手柄连续几个按钮没变的状态只留最后一个

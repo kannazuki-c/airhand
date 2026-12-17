@@ -303,6 +303,7 @@ fn session_messages_layout() {
         HostMsg::Cursor {
             visibility: CursorVisibility::Hidden,
             shape: None,
+            stream: None,
         },
         "82078100",
     );
@@ -314,6 +315,7 @@ fn session_messages_layout() {
         HostMsg::Cursor {
             visibility: CursorVisibility::Shown,
             shape: Some(reference),
+            stream: None,
         },
         "82078201820207",
     );
@@ -321,6 +323,7 @@ fn session_messages_layout() {
         HostMsg::Cursor {
             visibility: CursorVisibility::InFrame,
             shape: None,
+            stream: None,
         },
         "82078102",
     );

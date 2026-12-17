@@ -222,6 +222,10 @@ pub enum HostMsg {
         visibility: CursorVisibility,
         #[n(1)]
         shape: Option<CursorRef>,
+        /// 同时发好几路画面时光标在第几路的显示器上（控制端据此描边、跟随）。只发一路、光标在没在看的显示器上、
+        /// 旧版本的被控端：`None`
+        #[n(2)]
+        stream: Option<u8>,
     },
     /// 被控端剪贴板文本变化。走大块通道
     #[n(8)]

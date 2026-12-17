@@ -179,6 +179,7 @@ mod tests {
             HostMsg::Cursor {
                 visibility: CursorVisibility::Hidden,
                 shape: None,
+                stream: None,
             },
             HostMsg::Cursor {
                 visibility: CursorVisibility::Shown,
@@ -186,10 +187,12 @@ mod tests {
                     slot: 3,
                     generation: 9,
                 }),
+                stream: None,
             },
             HostMsg::Cursor {
                 visibility: CursorVisibility::InFrame,
                 shape: None,
+                stream: None,
             },
         ];
         let mut wire = Vec::new();

@@ -59,6 +59,8 @@ export interface CursorHeader {
   shape: { width: number; height: number; hotX: number; hotY: number } | null;
   /** 换成 slot 里已有的形状 */
   cached: boolean;
+  /** 同时看好几个显示器时光标在第几路画面的显示器上；不知道（旧版本的被控端、只有一路）时为 null */
+  stream: number | null;
 }
 
 /** 头的长度（第 3 个字节）；不到 24、或者比包还长时为 0（不是合法的包） */
@@ -111,6 +113,7 @@ export function cursorHeader(dv: DataView): CursorHeader {
       ? { width: dv.getUint16(8, true), height: dv.getUint16(10, true), hotX: dv.getUint16(12, true), hotY: dv.getUint16(14, true) }
       : null,
     cached: (flags & 4) !== 0,
+    stream: flags & 16 ? dv.getUint8(4) : null,
   };
 }
 

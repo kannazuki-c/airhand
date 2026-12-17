@@ -21,10 +21,10 @@
 //! | 偏移 | 类型    | 画面（1）            | 光标（2）                         | 声音（3）            |
 //! |-----:|---------|----------------------|-----------------------------------|----------------------|
 //! | 0    | u8      | 类型                 | 类型                              | 类型                 |
-//! | 1    | u8      | 标志：bit0 关键帧    | bit0 可见，bit1 新形状，bit2 旧形状，bit3 画在画面里 | bit0 停顿后的第一包  |
+//! | 1    | u8      | 标志：bit0 关键帧    | bit0 可见，bit1 新形状，bit2 旧形状，bit3 画在画面里，bit4 第 4 字节有值 | bit0 停顿后的第一包  |
 //! | 2    | u8      | [`Codec`] 的编号     | 形状的槽位                        | 0                    |
 //! | 3    | u8      | **头的长度**（现在是 24） | 同左                         | 同左                 |
-//! | 4    | u32     | 帧序号               | 0                      | 包序号               |
+//! | 4    | u32     | 帧序号               | u8 光标在第几路画面（bit4），其余 0 | 包序号               |
 //! | 8    | u16 × 2 | 画面宽、高           | 形状宽、高             | 0                    |
 //! | 12   | u8      | 第几路画面（多屏）   | 热点 x（u16）          | 0                    |
 //! | 13   | u8 × 3  | 0                    | 热点 x 的高字节、热点 y | 0                    |
@@ -168,6 +168,7 @@ const FLAG_VISIBLE: u8 = 1;
 const FLAG_SHAPE: u8 = 2;
 const FLAG_CACHED: u8 = 4;
 const FLAG_IN_FRAME: u8 = 8;
+const FLAG_STREAM: u8 = 16;
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
@@ -370,6 +371,8 @@ pub struct CursorState {
     pub visibility: CursorVisibility,
     /// 换成了哪个形状；`None` 表示形状没变
     pub shape: Option<CursorSlot>,
+    /// 光标在第几路画面的显示器上（见 [`HostMsg::Cursor`](crate::session::HostMsg::Cursor)）
+    pub stream: Option<u8>,
 }
 
 /// 光标换成了界面槽位 `slot` 里的形状（见 [`CURSOR_SLOTS`](crate::session::CURSOR_SLOTS)）
@@ -397,6 +400,10 @@ pub fn cursor_packet(c: &CursorState) -> Vec<u8> {
         } else {
             FLAG_CACHED
         };
+    }
+    if let Some(n) = c.stream {
+        h[1] |= FLAG_STREAM;
+        h[4] = n;
     }
     if let Some(s) = image {
         h[8..10].copy_from_slice(&s.width.to_le_bytes());
@@ -650,6 +657,7 @@ mod tests {
                     rgba: vec![9; 8],
                 }),
             }),
+            stream: None,
         });
         assert_eq!(Kind::of(&p), Some(Kind::Cursor));
         assert_eq!(p[1], FLAG_VISIBLE | FLAG_SHAPE);
@@ -665,12 +673,14 @@ mod tests {
                 slot: 31,
                 image: None,
             }),
+            stream: None,
         });
         assert_eq!(cached.len(), HEADER_LEN);
         assert_eq!((cached[1], cached[2]), (FLAG_VISIBLE | FLAG_CACHED, 31));
         let hidden = cursor_packet(&CursorState {
             visibility: CursorVisibility::Hidden,
             shape: None,
+            stream: None,
         });
         assert_eq!(hidden.len(), HEADER_LEN);
         assert_eq!(hidden[1], 0);
@@ -678,6 +688,7 @@ mod tests {
         let drawn = cursor_packet(&CursorState {
             visibility: CursorVisibility::InFrame,
             shape: None,
+            stream: None,
         });
         assert_eq!(drawn.len(), HEADER_LEN);
         assert_eq!(drawn[1], FLAG_VISIBLE | FLAG_IN_FRAME);
@@ -685,6 +696,7 @@ mod tests {
         let newer = cursor_packet(&CursorState {
             visibility: CursorVisibility::Unknown(9),
             shape: None,
+            stream: None,
         });
         assert_eq!(newer[1], FLAG_VISIBLE);
     }
