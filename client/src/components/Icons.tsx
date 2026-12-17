@@ -89,9 +89,11 @@ export const IconMonitor = (p: P) =>
       <path d="M8 20.5h8M12 16.5v4" />
     </>,
   );
+/** 扩展屏幕：前面一台显示器，后面露出第二块屏，和单屏的 IconMonitor 一眼区分 */
 export const IconExtension = (p: P) => base(p, <>
-  <rect x="2" y="4" width="20" height="13" rx="2" />
-  <path d="M8 21h8M12 17v4M9 10.5h6M12 7.5v6" />
+  <rect x="2.5" y="7" width="14" height="10" rx="2" />
+  <path d="M6.5 20.5h6M9.5 17v3.5" />
+  <path d="M7.5 7V5.5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3" />
 </>);
 export const IconClose = (p: P) => base(p, <path d="M6 6l12 12M18 6L6 18" />);
 /** 放到单独的窗口里（弹出窗口） */

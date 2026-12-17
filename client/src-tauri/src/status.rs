@@ -141,6 +141,9 @@ pub struct Controller {
     pub extension: bool,
     #[serde(default)]
     pub view_only: bool,
+    /// 控制端在握手里报的系统名称（例如 "macOS 15.3.1"、"Android 15"），旧版服务不传
+    #[serde(default)]
+    pub os: String,
 }
 
 pub type StatusHub = Arc<watch::Sender<AppStatus>>;
@@ -198,6 +201,8 @@ pub struct HostView {
 pub struct ControllerView {
     pub id: u64,
     pub name: String,
+    /// 控制端的系统名称，界面据此显示系统标志；不知道时为空
+    pub os: String,
     pub ip: String,
     pub safety: Option<String>,
     pub terminal: bool,
@@ -266,6 +271,7 @@ impl HostView {
                 .map(|c| ControllerView {
                     id: c.session_id,
                     name: c.peer.name.clone(),
+                    os: c.os.clone(),
                     ip: c.peer.ip.to_string(),
                     safety: c.safety.clone(),
                     terminal: c.terminal,

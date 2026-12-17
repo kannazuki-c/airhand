@@ -10,6 +10,10 @@ import type { DesktopMode, RemoteSession } from "../lib/session";
 import { isDesktop, selectedRelay, useSession, useStore } from "../lib/store";
 import devicesIllustration from "./devices.svg";
 import { IconAppWindow, IconExtension, IconEye, IconHistory, IconMonitor, IconPencil, IconSearch, IconTerminal, IconTrash } from "./Icons";
+import { OsIcon } from "./OsIcons";
+
+/** 超过这么多台设备才显示搜索框 */
+const SEARCH_FROM = 6;
 
 /** 网页版的列表只在本次访问中有效；不为显示历史额外存储设备数据。 */
 export function DeviceList() {
@@ -20,6 +24,8 @@ export function DeviceList() {
   const sessions = useStore((s) => s.sessions);
   const disabled = useStore((s) => s.draft.busy || s.savingServers) || relay.status.state !== "connected";
   const preset = useStore((s) => s.draft.preset);
+  // 上面选了什么连接方式，点设备就用什么方式；远程终端不是桌面会话，单独走 openTerminal
+  const terminal = useStore((s) => s.draft.mode === "terminal");
   const mode = useStore((s) => s.draft.mode === "terminal" ? "desktop" : s.draft.mode);
   const codec = bestCodec(useStore((s) => s.decoders));
   const [query, setQuery] = useState("");
@@ -38,11 +44,13 @@ export function DeviceList() {
   return (
     <section className="card devices" aria-labelledby="devices-title">
       <header className="card-head">
+        {/* 和上面两张卡片一样不带图标；数量是灰色的小标签 */}
         <h2 id="devices-title" className="card-title">
-          <IconHistory size={21} />{t(web ? "devices.recent" : "devices.title")}
+          {t(web ? "devices.recent" : "devices.title")}
           {devices.length > 0 && <span className="count">{devices.length}</span>}
         </h2>
-        {(devices.length > 0 || query) && (
+        {/* 设备不多时一眼就能看完，搜索框到超过 6 台（或者正在搜索）时才出现 */}
+        {(devices.length > SEARCH_FROM || query) && (
           <search className="device-search">
             <IconSearch size={16} />
             <input type="search" name="devices" ref={search} value={query} autoComplete="off" spellCheck={false}
@@ -66,10 +74,9 @@ export function DeviceList() {
       {shown.length > 0 ? (
         <ul className="device-grid" role="list">
           {shown.map((d) => (
-            <DeviceItem key={`${d.server}/${d.code}`} device={d} session={mode === "application" ? undefined : open.get(d.code)} disabled={disabled}
-              mode={mode}
-              onOpen={() => void openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode })}
-              onApp={() => void openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode: "application" })}
+            <DeviceItem key={`${d.server}/${d.code}`} device={d} session={terminal || mode === "application" ? undefined : open.get(d.code)} disabled={disabled}
+              mode={terminal ? "terminal" : mode}
+              onOpen={() => void (terminal ? openTerminal(d.code) : openSession(d.code, d.quality ?? presetSettings(preset, codec), { mode }))}
               onForget={() => {
                 forgetDevice(d);
                 setRemoved(d);
@@ -98,13 +105,12 @@ export function DeviceList() {
   );
 }
 
-function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }: {
+function DeviceItem({ device, session, disabled, mode, onOpen, onForget }: {
   device: SavedDevice;
   session?: RemoteSession;
   disabled: boolean;
-  mode: DesktopMode;
+  mode: DesktopMode | "terminal";
   onOpen: () => void;
-  onApp: () => void;
   onForget: () => void;
 }) {
   const t = useT();
@@ -112,59 +118,67 @@ function DeviceItem({ device, session, disabled, mode, onOpen, onApp, onForget }
   const [editing, setEditing] = useState(false);
   const title = deviceTitle(device);
   const action = mode === "application" ? t("apps.choose") : mode === "desktop" ? "" : t(`connect.${mode}`);
-  const Icon = mode === "application" ? IconAppWindow : mode === "viewOnly" ? IconEye : mode === "extension" ? IconExtension : IconMonitor;
+  const Icon = mode === "application" ? IconAppWindow : mode === "viewOnly" ? IconEye : mode === "extension" ? IconExtension : mode === "terminal" ? IconTerminal : IconMonitor;
   const preset = device.quality && matchPreset(device.quality);
   const status = session
     ? session.state === "live" ? t("devices.open") : sessionStateText(session)
     : relativeTime(device.lastUsed, Date.now(), getLang() === "zh" ? "zh-CN" : "en");
-  const quality = !session && device.quality && (preset ? presetName(preset) : t("connect.customQuality"));
-  const detail = [device.name !== title && device.name, device.os, fmtCode(device.code), status, quality].filter(Boolean).join(" · ");
+  const quality = device.quality && (preset ? presetName(preset) : t("connect.customQuality"));
+  // 悬停提示：每项一行、带标签；行上只放名字和时间（或会话状态），其余的在这里看
+  const detail = [
+    action,
+    device.name !== title && t("devices.tip.name") + device.name,
+    device.os && t("devices.tip.os") + device.os,
+    t("devices.tip.code") + fmtCode(device.code),
+    status && t(session ? "devices.tip.status" : "devices.tip.lastUsed") + status,
+    quality && t("devices.tip.quality") + quality,
+  ].filter(Boolean).join("\n");
   const meta = (
     <span className="device-sub">
       {session && <span className={`dot ${session.state}`} />}
-      <span>{fmtCode(device.code)}</span>
-      {status && <span className="ellipsis">· {status}</span>}
-      {quality && <span className="ellipsis">· {quality}</span>}
+      {status && <span className="ellipsis">{status}</span>}
     </span>
   );
   return (
     <li className={`device-item ${session ? "open" : ""}`}>
       {editing ? (
-        <div className="device-meta">
-          <input className="device-rename" autoFocus defaultValue={title} maxLength={60} aria-label={t("devices.rename")}
-            onFocus={(e) => e.currentTarget.select()}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-              if (e.key === "Escape") e.currentTarget.value = title;
-              if (e.key === "Escape" || e.key === "Enter") {
-                e.preventDefault();
-                e.currentTarget.blur();
-              }
-            }}
-            onBlur={(e) => {
-              if (e.currentTarget.value !== title) renameDevice(device, e.currentTarget.value);
-              setEditing(false);
-            }} />
-          {meta}
+        // 原地改名：系统图标留在原处（行不跳动），时间那一行临时换成操作提示
+        <div className="device-open editing">
+          <span className="avatar"><OsIcon os={device.os} size={19} /></span>
+          <span className="device-meta">
+            <input className="device-rename" autoFocus defaultValue={title} maxLength={60} aria-label={t("devices.rename")}
+              onFocus={(e) => e.currentTarget.select()}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                if (e.key === "Escape") e.currentTarget.value = title;
+                if (e.key === "Escape" || e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              onBlur={(e) => {
+                if (e.currentTarget.value !== title) renameDevice(device, e.currentTarget.value);
+                setEditing(false);
+              }} />
+            <span className="device-sub">{t("devices.renameHint")}</span>
+          </span>
         </div>
       ) : (
         <>
-          <button className="device-open" title={action ? `${action} · ${detail}` : detail}
+          <button className="device-open" title={detail}
             disabled={disabled && !session} onClick={onOpen}>
-            <span className="avatar"><Icon size={19} /></span>
+            <span className="avatar">
+              <OsIcon os={device.os} size={19} />
+              {mode !== "desktop" && <span className="avatar-badge"><Icon size={11} /></span>}
+            </span>
             <span className="device-meta">
               {action && <span className="visually-hidden">{action} </span>}
               <span className="device-name ellipsis">{title}</span>
               {meta}
             </span>
           </button>
+          {/* 连接方式统一由上面的模式决定，行上只留管理设备本身的操作 */}
           <div className="device-actions">
-            {mode === "desktop" && /windows/i.test(device.os) && (
-              <button className="icon-btn" title={t("apps.choose")} aria-label={`${t("apps.choose")} ${title}`}
-                disabled={disabled} onClick={onApp}><IconAppWindow size={17} /></button>
-            )}
-            {mode !== "viewOnly" && <button className="icon-btn" title={t("devices.terminal")} aria-label={`${t("devices.terminal")} ${title}`}
-              disabled={disabled} onClick={() => void openTerminal(device.code)}><IconTerminal size={16} /></button>}
             <button className="icon-btn" title={t("devices.rename")} aria-label={`${t("devices.rename")} ${title}`}
               onClick={() => setEditing(true)}><IconPencil size={15} /></button>
             <button className="icon-btn" title={t("devices.forget")} aria-label={`${t("devices.forget")} ${title}`}

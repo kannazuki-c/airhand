@@ -199,7 +199,10 @@ export function ConnectCard() {
 
   return (
     <section className="card connect-card" aria-labelledby="connect-title">
-      <h1 className="card-title" id="connect-title">{t("connect.title")}</h1>
+      <div className="card-heading">
+        <span className="card-eyebrow">{t("connect.eyebrow")}</span>
+        <h1 className="card-title" id="connect-title">{t("connect.title")}</h1>
+      </div>
       <form className="connect-form" method="post" noValidate onSubmit={(e) => {
         e.preventDefault();
         connect();
@@ -328,7 +331,7 @@ export function ConnectCard() {
         )}
 
         <div className="card-actions">
-          <button type="submit" className="primary-btn large" disabled={busy || saving || !online}>
+          <button type="submit" className={`primary-btn large ${validControlCode(code) ? "ready" : ""}`} disabled={busy || saving || !online}>
             {busy && <span className="spinner" />}
             <span>{t(busy ? "connect.busy" : terminal ? "connect.openTerminal" : application ? "apps.choose" : "connect.go")}</span>
             {!busy && <IconArrowRight size={18} />}

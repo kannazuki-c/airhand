@@ -1,4 +1,4 @@
-/* 控制台：只有首页用静态的天空和波纹背景。画面、终端和弹出窗口不参与合成。 */
+/* 控制台首页：纯色底，和其他页面一致。 */
 .main > .home {
   flex: 1;
   min-height: 0;
@@ -7,16 +7,40 @@
   flex-direction: column;
   padding: clamp(22px, 6vh, 72px) clamp(16px, 4vw, 64px) 40px;
   scroll-padding-block: 24px;
-  background:
-    url('./components/waves.svg') center bottom / 100% 70% no-repeat,
-    linear-gradient(135deg, #daf3ef, #f3f7fb 47%, #dfecfc);
+  background: var(--bg);
+  position: relative;
+  isolation: isolate;
+  /* 背景装饰的颜色：选了主题色就用它，否则用文字色（单色的灰） */
+  --deco: var(--text);
 }
-:root[data-theme="dark"] .main > .home {
-  background:
-    url('./components/waves.svg') center bottom / 100% 70% no-repeat,
-    linear-gradient(135deg, #123638, #15181c 47%, #202d3d);
-  background-blend-mode: soft-light, normal;
+:root[data-accent] .main > .home { --deco: var(--accent); }
+:root[data-accent][data-theme="dark"] .main > .home { --deco: color-mix(in srgb, var(--accent) 82%, white); }
+
+/* 可选的首页背景（设置 → 外观 → 首页背景，src/lib/theme.ts 设置 data-backdrop）：画在内容下面，不接收点击 */
+:root[data-backdrop="waves"] .main > .home::before,
+:root[data-backdrop="glow"] .main > .home::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
 }
+/* 波浪：原来的 waves.svg 只当形状（遮罩），颜色跟主题色走 */
+:root[data-backdrop="waves"] .main > .home::before {
+  background: var(--deco);
+  -webkit-mask: url('./components/waves.svg') center bottom / 100% 70% no-repeat;
+  mask: url('./components/waves.svg') center bottom / 100% 70% no-repeat;
+  opacity: 0.32;
+}
+:root[data-backdrop="waves"][data-theme="dark"] .main > .home::before { opacity: 0.4; }
+:root[data-backdrop="waves"]:not([data-accent]) .main > .home::before { opacity: 0.2; }
+/* 光晕：左上、右下两团很淡的颜色 */
+:root[data-backdrop="glow"] .main > .home::before {
+  background:
+    radial-gradient(55% 65% at 6% 0%, color-mix(in srgb, var(--deco) 16%, transparent), transparent 72%),
+    radial-gradient(50% 60% at 100% 100%, color-mix(in srgb, var(--deco) 11%, transparent), transparent 72%);
+}
+:root[data-backdrop="glow"]:not([data-accent]) .main > .home::before { opacity: 0.6; }
 .home-inner {
   flex: none;
   width: min(1080px, 100%);
@@ -64,8 +88,11 @@
   line-height: 1.35;
   text-wrap: balance;
 }
+/* 卡片标题：上面一行小字分类（"远程控制""本机"），下面是大字标题 */
+.card-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.card-eyebrow { font-size: .85rem; font-weight: 500; color: var(--text-3); }
 .card-title svg, .card-foot svg, .terminal-explainer svg {
-  color: var(--primary);
+  color: var(--primary-text);
   flex: none;
 }
 .card-text, .card-foot, .server-note, .terminal-explainer {
@@ -140,9 +167,14 @@
   border-radius: 10px;
   transition: color .16s, background .16s, box-shadow .16s;
 }
-.modes label > span { min-height: 42px; font-size: .96rem; gap: 5px; line-height: 1.2; }
+.modes label > span { min-height: 42px; font-size: .96rem; gap: 6px; line-height: 1.2; }
+/* 连接方式的图标：未选中时比文字淡一档，选中时用主色（选了主题色就是主题色） */
+.modes svg { color: var(--text-3); transition: color .16s; }
+.modes input:enabled:hover + span svg { color: inherit; }
+.modes input:checked + span svg { color: var(--primary-text); }
 @container card (width < 590px) {
-  .modes label > span { flex-direction: column; min-height: 56px; font-size: .9rem; }
+  .modes label > span { flex-direction: column; min-height: 60px; font-size: .9rem; gap: 6px; }
+  .modes svg { width: 21px; height: 21px; }
 }
 @container card (width < 365px) {
   .modes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -151,10 +183,10 @@
   .modes label > span { flex-direction: row; min-height: 42px; }
 }
 .choices svg { flex: none; }
-.choices input:enabled:hover + span { color: var(--primary); }
+.choices input:enabled:hover + span { color: var(--primary-text); }
 .choices input:checked + span {
   background: var(--seg-active);
-  color: var(--primary);
+  color: var(--primary-text);
   box-shadow: var(--shadow-sm), 0 0 0 1px var(--border);
   font-weight: 650;
 }
@@ -190,7 +222,7 @@
 }
 .code-entry { padding-inline: 16px 9px; }
 .code-entry:focus-within, .device-search:focus-within {
-  border-color: var(--primary);
+  border-color: var(--primary-text);
   box-shadow: 0 0 0 3px var(--ring);
 }
 .code-entry.invalid, .connect-form .pairing-input[aria-invalid="true"] {
@@ -214,7 +246,7 @@
   font-size: 1.8rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  caret-color: var(--primary);
+  caret-color: var(--primary-text);
 }
 .code-entry input:placeholder-shown {
   font-size: 1.06rem;
@@ -234,28 +266,43 @@
   font-weight: 600;
   line-height: 1.4;
   background: var(--accent-soft);
-  color: var(--primary);
+  color: var(--primary-text);
 }
-.paste-btn:hover, .big-code:hover:not(:disabled) .copy-action { background: var(--primary); color: var(--on-primary); }
+.big-code:hover:not(:disabled) .copy-action { background: var(--primary); color: var(--on-primary); }
+/* 粘贴只是填控制码的辅助操作：平时是中性的文字按钮，鼠标放上去才有浅灰底，不用主题色 */
+.paste-btn { background: transparent; color: var(--text-2); font-weight: 500; }
+.paste-btn:hover { background: var(--hover); color: var(--text); }
 .card-actions .primary-btn { flex: 1; }
 .card-actions .large { height: auto; min-height: 48px; }
+/* 连接按钮平时是中性的，填好有效的控制码（.ready，见 ConnectCard）才亮起来 */
 .card-actions .primary-btn:enabled {
-  background: #285fcf;
-  color: white;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 6px 15px rgb(43 74 190 / .18);
+  background: transparent;
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--border-2);
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
-.card-actions .primary-btn:enabled:hover { background: #1b4fb8; }
+.card-actions .primary-btn:enabled:hover { background: var(--hover); color: var(--text); }
+.card-actions .primary-btn.ready:enabled {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: none;
+}
+.card-actions .primary-btn.ready:enabled:hover { background: var(--primary-hover); }
 .card-actions .primary-btn:disabled { background: var(--accent-soft); color: var(--text-2); }
-.card-actions .spinner { border-color: var(--border-2); border-top-color: var(--primary); }
+.card-actions .spinner { border-color: var(--border-2); border-top-color: var(--primary-text); }
 .server-note { margin-top: -10px; gap: 4px 12px; }
 .server-note span { flex: 1 1 160px; }
-.server-note button { color: var(--primary); min-height: 26px; }
-.terminal-explainer { min-height: 100px; padding: 15px; background: var(--accent-soft); border-radius: 14px; }
+.server-note button { color: var(--primary-text); min-height: 26px; }
+/* 远程终端的说明：照样占住"画质"那块的高度，切换模式时下面的按钮不跳；
+   但不画色块，只是一行和其他说明一样的灰色小字，放在顶部 */
+.terminal-explainer { min-height: 100px; align-items: flex-start; padding-top: 2px; font-size: .88rem; color: var(--text-3); }
+.terminal-explainer svg { color: var(--text-3); margin-top: 3px; }
 
 /* 本机 */
-.host-access { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -14px; }
-.host-access .text-btn { flex: none; min-height: 24px; }
-.host-name { font-size: 1rem; color: var(--text-2); user-select: text; }
+.host-card .card-head { align-items: flex-start; flex-wrap: nowrap; }
+.host-name { user-select: text; }
+.host-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; padding-top: 2px; }
+.host-head-side .text-btn { min-height: 24px; }
 .codes, .pairing-row, .code-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .codes { gap: 20px; }
 .code-label, .big-code, .pairing-actions, .pairing-code {
@@ -278,14 +325,25 @@
 .big-code > span:first-child { user-select: text; white-space: pre; }
 .big-code:disabled { color: var(--text-3); }
 .copy-action { background: var(--surface); box-shadow: var(--shadow-sm); }
-.pairing-actions { justify-content: flex-start; }
+/* 配对码：和控制码平级的一块，左边标题和说明，右边配对码和按钮 */
+.pairing-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.pairing-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pairing-title { font-size: .98rem; font-weight: 600; }
+.pairing-actions { justify-content: flex-end; }
 .pairing-code {
-  min-height: 38px;
+  min-height: 40px;
   background: var(--sunken);
   padding: 0 12px;
   border-radius: 10px;
   gap: 14px;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -304,12 +362,16 @@
   gap: 14px;
   padding-block: 18px;
 }
+/* "我的设备"是大卡片底部的一节，标题比上面两张卡片的小一档；数量是灰色小标签 */
+.devices .card-title { font-size: 1.1rem; }
 .devices .count {
-  color: var(--primary);
-  padding: 2px 8px;
+  color: var(--text-2);
+  padding: 1px 8px;
   border-radius: 12px;
-  background: var(--accent-soft);
-  font-size: .86rem;
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-size: .82rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .devices-empty {
@@ -343,7 +405,7 @@
 .device-grid {
   display: grid;
   list-style: none;
-  gap: 0 18px;
+  gap: 2px 12px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 306px), 1fr));
   margin: 0;
   padding: 0;
@@ -358,21 +420,67 @@
   display: flex;
   align-items: center;
 }
+/* 每台设备一行，不画分隔线；悬停时整行一块圆角浅灰底 */
 .device-item {
+  position: relative;
   min-width: 0;
   gap: 6px;
-  padding: 4px 2px;
-  min-height: 64px;
-  border-top: 1px solid var(--border);
+  padding: 4px 8px;
+  min-height: 60px;
+  border-radius: var(--r-md);
 }
-.device-item:hover, .device-item:focus-within { background: var(--hover); }
+.device-item:hover, .device-item:focus-within { background: var(--sunken); }
+/* 有鼠标时，右边的按钮平时藏起来，悬停或键盘焦点进来才浮出，盖在这一行末尾，
+   这样平时整行都留给名字、控制码和时间，不会被按钮挤成"59分钟…"。触屏照旧一直显示。 */
+@media (hover: hover) {
+  .device-actions {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    translate: 0 -50%;
+    padding-left: 28px;
+    background: linear-gradient(90deg, transparent, var(--sunken) 24px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s;
+  }
+  .device-item:hover .device-actions, .device-item:focus-within .device-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
 .device-open { min-width: 0; flex: 1; text-align: left; gap: 12px; padding: 0; min-height: 52px; border-radius: 8px; }
-.device-open:enabled:hover .device-name, .device-item .avatar { color: var(--primary); }
-.device-item .avatar { background: var(--accent-soft); box-shadow: none; }
+.device-open:enabled:hover .device-name, .device-item .avatar { color: var(--primary-text); }
+.device-item .avatar { background: var(--accent-soft); box-shadow: none; position: relative; }
+/* 连接方式不是远程桌面时，系统标志右下角的小角标（仅观看、扩展屏幕、远程应用、远程终端） */
+.device-item .avatar-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+}
 .device-open:disabled { opacity: .7; }
 .device-meta { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 5px; }
 .device-name, .device-rename { font-weight: 600; }
-.device-rename { border-bottom: 2px solid var(--primary); width: 100%; min-height: 26px; }
+/* 改名的输入框：和其他输入框一样的细边框和聚焦光晕，不再叠一圈粗焦点框加一条下划线 */
+.device-open.editing { cursor: default; }
+.device-rename {
+  width: 100%;
+  min-height: 30px;
+  margin-block: -3px;
+  padding: 0 8px;
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-2);
+}
+.device-rename:focus-visible { outline: none; }
+.device-rename:focus { box-shadow: inset 0 0 0 1px var(--primary), 0 0 0 3px var(--ring); }
 .device-sub { gap: 5px; color: var(--text-3); white-space: nowrap; font-size: .85rem; font-variant-numeric: tabular-nums; }
 .device-actions .icon-btn:last-child:enabled:hover { color: var(--bad); background: var(--bad-soft); }
 .undo-bar { justify-content: space-between; gap: 10px; background: var(--accent-soft); padding: 10px 14px; border-radius: 10px; }

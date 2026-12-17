@@ -191,6 +191,8 @@ export interface HostController {
   name: string;
   /** 服务器看到的 IP */
   ip: string;
+  /** 控制端报的系统名称（例如 "macOS 15.3.1"、"Android 15"）；旧版服务不传，不知道时为空 */
+  os?: string;
   /** 安全码（端到端握手之后才有）：对方显示的是同一个 */
   safety: string | null;
   /** 开的是远程终端（不看画面） */

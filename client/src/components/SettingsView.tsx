@@ -6,7 +6,7 @@
 // * 服务器：连接状态、地址和证书指纹（桌面版可以改）；
 // * 更新（桌面版，有更新源的构建才有）；
 // * 关于：版本、配置文件、快捷键、卸载（macOS）、退出 Airhand。
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, toProblem, type HostState, type PrivacyChange, type Problem, type Relay, type ServerConfig, type UpdateChannel, type UpdateStatus } from "../lib/api";
 import { hostAction } from "../lib/actions";
 import { setLang, t, useLang, useT, type Lang, type MsgKey } from "../lib/i18n";
@@ -14,7 +14,7 @@ import { problemText, updateProblemText } from "../lib/messages";
 import { OS } from "../lib/platform";
 import { normalizeFingerprint, validServer } from "../lib/server-config";
 import { serverStatus, store, useStore, type SettingsSection } from "../lib/store";
-import { THEMES, setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "../lib/theme";
+import { ACCENTS, BACKDROPS, THEMES, setAccentPref, setBackdropPref, setThemePref, useAccentPref, useBackdropPref, useResolvedTheme, useThemePref, type AccentPref, type ThemePref } from "../lib/theme";
 import {
   IconArrowLeft,
   IconCheck,
@@ -226,6 +226,12 @@ function GeneralPage() {
         <div className="row stack">
           <ThemePicker />
         </div>
+        <Row title={t("accent.title")} desc={t("accent.desc")}>
+          <AccentPicker />
+        </Row>
+        <Row title={t("backdrop.title")} desc={t("backdrop.desc")}>
+          <BackdropPicker />
+        </Row>
         <Row title={t("toolbar.position")} desc={t("toolbar.hint")}>
           <ToolbarPositionPicker />
         </Row>
@@ -279,6 +285,60 @@ function ThemePicker() {
         })}
       </div>
       {pref === "system" && <div className="row-desc">{t(`theme.systemNow.${resolved}`)}</div>}
+    </div>
+  );
+}
+
+/** 主题色：一排色块，第一个是不用主题色（黑白），最后一个打开取色器 */
+function AccentPicker() {
+  const t = useT();
+  const accent = useAccentPref();
+  const custom = accent !== "none" && !ACCENTS.some((a) => a.color === accent);
+  const swatch = (color: string) => ({ "--swatch": color }) as CSSProperties;
+  return (
+    <div className="accent-picker" role="radiogroup" aria-label={t("accent.title")}>
+      {ACCENTS.map((a) => (
+        <label
+          key={a.id}
+          className={`accent-swatch ${a.id === "none" ? "none" : ""} ${accent === a.color ? "active" : ""}`}
+          title={t(`accent.${a.id}`)}
+          style={a.color === "none" ? undefined : swatch(a.color)}
+        >
+          <input
+            type="radio"
+            className="visually-hidden"
+            name="accent"
+            value={a.color}
+            checked={accent === a.color}
+            onChange={() => setAccentPref(a.color)}
+            aria-label={t(`accent.${a.id}`)}
+          />
+        </label>
+      ))}
+      <label className={`accent-swatch custom ${custom ? "active" : ""}`} title={t("accent.custom")} style={custom ? swatch(accent) : undefined}>
+        <input
+          type="color"
+          className="visually-hidden"
+          value={custom ? accent : "#2563eb"}
+          onChange={(e) => setAccentPref(e.target.value as AccentPref)}
+          aria-label={t("accent.custom")}
+        />
+      </label>
+    </div>
+  );
+}
+
+/** 首页背景：纯色 / 波浪 / 光晕 */
+function BackdropPicker() {
+  const t = useT();
+  const current = useBackdropPref();
+  return (
+    <div className="segmented" role="group" aria-label={t("backdrop.title")}>
+      {BACKDROPS.map((b) => (
+        <button type="button" key={b} className={current === b ? "active" : ""} aria-pressed={current === b} onClick={() => setBackdropPref(b)}>
+          {t(`backdrop.${b}`)}
+        </button>
+      ))}
     </div>
   );
 }
@@ -560,87 +620,92 @@ function PrivacyRows({ value, vdd, usbEnabled }: {
       setReading(false);
     }
   };
+  const status = busy ? t("privacySettings.saving") : message ? t(message) : null;
+  // 和设置页其他地方一样：每项一行，左边标题和说明，右边控件。单选用分段按钮，开关用 ToggleRow。
   return (
-    <div className="row stack" aria-busy={busy}>
+    <>
       {value.policy != null && (
-        <fieldset className="privacy-options" aria-describedby={`${id}-policy-hint`}>
-          <legend className="row-title">{t("privacy.toggle")}</legend>
-          <div className="row-desc" id={`${id}-policy-hint`}>{t("privacySettings.policyHint")}</div>
-          <div className="row-control privacy-choices">
-            {(["disabled", "manual", "automatic"] as const).map((policy) => (
-              <label key={policy} htmlFor={`${id}-${policy}`}>
-                <input
-                  id={`${id}-${policy}`} type="radio" name="privacy_policy" value={policy}
-                  checked={value.policy === policy} aria-disabled={busy}
-                  onChange={() => { if (!busy) save({ policy }); }}
-                />
-                {t(`privacySettings.${policy}`)}
-              </label>
-            ))}
+        // 三个选项比较长，放在说明下面，免得把说明挤成窄条
+        <div className="row stack" aria-busy={busy}>
+          <div className="row-text">
+            <div className="row-title" id={`${id}-policy`}>{t("privacy.toggle")}</div>
+            <div className="row-desc">{t("privacySettings.policyHint")}</div>
+            {value.policy === "automatic" && <div className="row-desc">{t("privacySettings.automaticHint")}</div>}
+            <div className="row-desc privacy-status" role="status">{status}</div>
           </div>
-          {value.policy === "automatic" && <div className="row-desc">{t("privacySettings.automaticHint")}</div>}
-        </fieldset>
+          <div className="row-control">
+            <div className="segmented" role="group" aria-labelledby={`${id}-policy`}>
+              {(["disabled", "manual", "automatic"] as const).map((policy) => (
+                <button type="button" key={policy} className={value.policy === policy ? "active" : ""}
+                  aria-pressed={value.policy === policy} disabled={busy}
+                  onClick={() => { if (value.policy !== policy) save({ policy }); }}>
+                  {t(`privacySettings.${policy}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
       {showMethod && (
-        <fieldset className="privacy-options" aria-describedby={`${id}-hint`}>
-          <legend className="row-title">{t("privacySettings.title")}</legend>
-          <div className="row-desc" id={`${id}-hint`}>
-            {t(value.saver ? "privacySettings.saverHint" : vdd ? "privacySettings.isolateHint" : "privacySettings.noDriver")}
+        <div className="row">
+          <div className="row-text">
+            <div className="row-title" id={`${id}-method`}>{t("privacySettings.title")}</div>
+            <div className="row-desc">
+              {t(value.saver ? "privacySettings.saverHint" : vdd ? "privacySettings.isolateHint" : "privacySettings.noDriver")}
+            </div>
+            <div className="row-desc">{t("privacySettings.next")}</div>
+            {value.policy == null && <div className="row-desc privacy-status" role="status">{status}</div>}
           </div>
-          <div className="row-control privacy-choices">
-            {[true, false].map((saver) => (
-              <label key={String(saver)} htmlFor={`${id}-${saver}`}>
-                <input
-                  id={`${id}-${saver}`} type="radio" name="privacy_saver" checked={value.saver === saver}
-                  aria-disabled={busy} onChange={() => { if (!busy) save({ saver }); }}
-                />
-                {t(saver ? "privacySettings.saver" : "privacySettings.isolate")}
-              </label>
-            ))}
+          <div className="row-control">
+            <div className="segmented" role="group" aria-labelledby={`${id}-method`}>
+              {[true, false].map((saver) => (
+                <button type="button" key={String(saver)} className={value.saver === saver ? "active" : ""}
+                  aria-pressed={value.saver === saver} disabled={busy}
+                  onClick={() => { if (value.saver !== saver) save({ saver }); }}>
+                  {t(saver ? "privacySettings.saver" : "privacySettings.isolate")}
+                </button>
+              ))}
+            </div>
           </div>
-        </fieldset>
+        </div>
       )}
       {showMethod && value.saver && value.saverUsb != null && (
-        <div className="privacy-choices">
-          <label htmlFor={`${id}-saver-usb`}>
+        <ToggleRow
+          title={t("privacySettings.saverUsb")}
+          desc={t(usbEnabled ? "privacySettings.saverUsbHint" : "privacySettings.saverUsbDisabled")}
+          checked={value.saverUsb}
+          disabled={busy || !usbEnabled}
+          waitForHost
+          onChange={(on) => save({ saverUsb: on })}
+        />
+      )}
+      {showMethod && value.saver && (
+        <div className="row">
+          <div className="row-text">
+            <div className="row-title">{t("privacySettings.cover")}</div>
+            <div className="row-desc">{t(value.image ? "privacySettings.custom" : "privacySettings.black")}</div>
+          </div>
+          <div className="row-control">
             <input
-              id={`${id}-saver-usb`} type="checkbox" name="privacy_saver_usb"
-              checked={value.saverUsb} aria-describedby={`${id}-usb-hint`}
-              disabled={!usbEnabled} aria-disabled={busy || !usbEnabled}
-              onChange={(e) => { if (!busy) save({ saverUsb: e.target.checked }); }}
+              ref={picker} hidden type="file" accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void choose(file);
+              }}
             />
-            {t("privacySettings.saverUsb")}
-          </label>
-          <div className="row-desc" id={`${id}-usb-hint`}>
-            {t(usbEnabled ? "privacySettings.saverUsbHint" : "privacySettings.saverUsbDisabled")}
+            {value.image && (
+              <button type="button" className="ghost-btn small" disabled={busy} onClick={() => save({ image: null })}>
+                {t("privacySettings.clear")}
+              </button>
+            )}
+            <button type="button" className="ghost-btn small" disabled={busy} onClick={() => picker.current?.click()}>
+              {t("privacySettings.choose")}
+            </button>
           </div>
         </div>
       )}
-      {showMethod && value.saver && (
-        <div className="row-control privacy-choices">
-          <span className="row-desc">{t(value.image ? "privacySettings.custom" : "privacySettings.black")}</span>
-          <input
-            ref={picker} hidden type="file" accept="image/png,image/jpeg,image/webp"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) void choose(file);
-            }}
-          />
-          <button type="button" className="ghost-btn small" disabled={busy} onClick={() => picker.current?.click()}>
-            {t("privacySettings.choose")}
-          </button>
-          {value.image && (
-            <button type="button" className="ghost-btn small" disabled={busy} onClick={() => save({ image: null })}>
-              {t("privacySettings.clear")}
-            </button>
-          )}
-        </div>
-      )}
-      <div className="row-desc" role="status">
-        {busy ? t("privacySettings.saving") : message ? t(message) : showMethod && t("privacySettings.next")}
-      </div>
-    </div>
+    </>
   );
 }
 
