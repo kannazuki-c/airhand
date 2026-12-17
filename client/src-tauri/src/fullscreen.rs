@@ -96,7 +96,12 @@ pub fn keep_window_on_page_fullscreen(window: &WebviewWindow) {
                     .iter()
                     .any(|l| l == w.label());
                 if contains.as_bool() && !wanted {
-                    let _ = w.set_fullscreen(false);
+                    // Tauri 的处理是排进事件循环的，在主线程上调用窗口操作却是马上执行（那时窗口还没全屏，
+                    // 等于没做）。从别的线程发，就排在它后面
+                    let w = w.clone();
+                    std::thread::spawn(move || {
+                        let _ = w.set_fullscreen(false);
+                    });
                 }
                 Ok(())
             })),
