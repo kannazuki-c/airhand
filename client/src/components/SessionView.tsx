@@ -97,16 +97,6 @@ function DisplayIsland({ s }: { s: RemoteSession }) {
     <div className="display-island" role="group" aria-label={t("session.island")}>
       {item(null, t("session.sideBySide"))}
       {[...list].sort((a, b) => a - b).map((i) => item(i, t("session.display", { n: i + 1 })))}
-      {s.cursorTracked && (
-        <>
-          <span className="island-sep" aria-hidden />
-          <button type="button" className={s.followCursor ? "active" : ""} aria-pressed={s.followCursor}
-            title={t("session.followCursorHint")}
-            onClick={() => { s.setFollowCursor(!s.followCursor); s.focus(); }}>
-            {t("session.followCursor")}
-          </button>
-        </>
-      )}
     </div>
   );
 }
@@ -491,6 +481,24 @@ export function SessionView({ s }: { s: RemoteSession }) {
                           }}
                         />
                       </label>
+                      {/* 对方的被控端会说光标在哪个显示器上时才有（新版本） */}
+                      {s.allDisplays && s.cursorTracked && (
+                        <label className="dd-item toggle">
+                          <span>
+                            {t("session.followCursor")}
+                            <span className="muted small block">{t("session.followCursorHint")}</span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            className="switch"
+                            checked={s.followCursor}
+                            onChange={(e) => {
+                              s.setFollowCursor(e.target.checked);
+                              s.focus();
+                            }}
+                          />
+                        </label>
+                      )}
                       <div className="dd-foot muted small">{t("session.popOutHint")}</div>
                     </>
                   )}
