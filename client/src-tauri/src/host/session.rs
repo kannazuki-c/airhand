@@ -354,6 +354,9 @@ struct Desktop {
     extension_sent: Option<(ExtensionState, Option<bool>, bool)>,
     #[cfg(windows)]
     virtual_sent: Option<airhand_proto::session::VirtualDisplayStatus>,
+    /// 切到仅观看时拿着 USB 键鼠，不拔掉（见 [`crate::host::input::UsbHold`]）。会话结束时放开
+    #[cfg(windows)]
+    usb_hold: Option<crate::host::input::UsbHold>,
     extended_view: ExtendedView,
     /// 控制端在握手里带的重连状态。它和本机的自动防窥策略都要等到确认握手才执行。
     privacy_at_start: bool,
@@ -496,6 +499,8 @@ impl Desktop {
             extension_sent: None,
             #[cfg(windows)]
             virtual_sent: None,
+            #[cfg(windows)]
+            usb_hold: None,
             extended_view: ExtendedView::default(),
             privacy_at_start: false,
             wake_deferred: false,
@@ -882,6 +887,12 @@ impl Desktop {
             gate.mode_changed(self.session_id, on);
         }
         if on {
+            // USB 键鼠不随注入器拔掉：拔插会让本机响提示音，恢复控制时也不用等重新插好。
+            // 恢复控制后新的注入器接着用同一套；一直拿到会话结束，免得交接时拔掉
+            #[cfg(windows)]
+            if let Some(hold) = crate::host::input::hold_usb() {
+                self.usb_hold = Some(hold);
+            }
             // 丢掉注入线程会取消未执行的操作，松开已按下的键。
             self.injector = None;
             self.sync_annotations(false)?;

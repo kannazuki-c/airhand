@@ -120,6 +120,15 @@ pub(crate) fn usb_ready() -> bool {
     })
 }
 
+/// 拿着共用的 USB 键鼠，不让它随最后一个注入器一起被拔掉。会话切到仅观看时用：
+/// 拔插时被控端的 Windows 会响设备插拔的提示音，恢复控制时又要等它重新插好。会话结束时随会话放开
+pub struct UsbHold(#[allow(dead_code)] Arc<Mutex<Shared>>);
+
+/// 现在插着（或正在插）的 USB 键鼠；没有注入器在用时为 `None`
+pub(crate) fn hold_usb() -> Option<UsbHold> {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).upgrade().map(UsbHold)
+}
+
 impl Shared {
     fn get() -> Arc<Mutex<Self>> {
         let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
