@@ -21,6 +21,7 @@
 //! `audio_off = true`：不播放远程声音（默认播放）。`clipboard_off = true`：不同步剪贴板（默认同步）。
 //! `follow_cursor = true`：多屏时跟随对方的鼠标强调显示器（默认关闭）。
 //! `thumbnail_input = true`：强调一个显示器时缩小的那几个也能用鼠标操作（默认只操作放大的那个）。
+//! `shortcut_mode = "local"` / `"focus"`：系统快捷键发往远端的方式（默认的仅全屏时不写）。
 //!
 //! `host_key` 是那台电脑的端到端加密公钥（第一次连上时记下，见 `airhand_link::controller` 的"端到端加密"）：
 //! 之后只认它，对不上就警告。是公钥，不用加密。
@@ -101,6 +102,9 @@ pub struct Device {
     /// 强调一个显示器时缩小的那几个也能用鼠标操作（显示器菜单里的开关）
     #[serde(default)]
     pub thumbnail_input: bool,
+    /// 系统快捷键发往远端：`"local"`（不接管）/ `"focus"`（画面有焦点时）。`None`：默认的仅全屏时
+    #[serde(default)]
+    pub shortcut_mode: Option<String>,
     #[serde(default)]
     pub view_style: Option<ViewStyle>,
     /// 普通桌面的虚拟屏请求。Windows 读回的实际值、扩展屏的握手尺寸都不保存在这里。
@@ -140,6 +144,15 @@ fn mouse_mode(s: &str) -> Option<&'static str> {
     }
 }
 
+/// 系统快捷键发往远端的方式：只认不是默认的两种（默认的"仅全屏时"和不认识的都是 `None`）
+fn shortcut_mode(s: &str) -> Option<&'static str> {
+    match s.trim() {
+        "local" => Some("local"),
+        "focus" => Some("focus"),
+        _ => None,
+    }
+}
+
 /// 6 位数字、不以 0 开头（与 airhand_proto::parse_code 相同）
 pub fn valid_code(code: &str) -> bool {
     code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) && !code.starts_with('0')
@@ -163,6 +176,11 @@ pub fn normalize(mut list: Vec<Device>) -> Vec<Device> {
         d.host_key = d.host_key.as_deref().and_then(host_key);
         d.mouse = d.mouse.as_deref().and_then(mouse_mode).map(Into::into);
         d.view_style = d.view_style.filter(ViewStyle::valid);
+        d.shortcut_mode = d
+            .shortcut_mode
+            .as_deref()
+            .and_then(shortcut_mode)
+            .map(Into::into);
         d.virtual_display = d.virtual_display.filter(custom_display);
     }
     list
@@ -250,6 +268,11 @@ fn from_table(t: &Table) -> Option<Device> {
         clipboard_off: t.get("clipboard_off").and_then(Item::as_bool) == Some(true),
         follow_cursor: t.get("follow_cursor").and_then(Item::as_bool) == Some(true),
         thumbnail_input: t.get("thumbnail_input").and_then(Item::as_bool) == Some(true),
+        shortcut_mode: t
+            .get("shortcut_mode")
+            .and_then(Item::as_str)
+            .and_then(shortcut_mode)
+            .map(Into::into),
         view_style: t.get("view_style").and_then(view_style_from),
         virtual_display: t.get("virtual_display").and_then(virtual_display_from),
         host_key: t.get("host_key").and_then(Item::as_str).and_then(host_key),
@@ -396,6 +419,9 @@ pub fn to_table(d: &Device) -> Option<Table> {
     if d.thumbnail_input {
         t["thumbnail_input"] = toml_edit::value(true);
     }
+    if let Some(m) = d.shortcut_mode.as_deref().and_then(shortcut_mode) {
+        t["shortcut_mode"] = toml_edit::value(m);
+    }
     if let Some(style) = d.view_style.filter(ViewStyle::valid) {
         let mut it = InlineTable::new();
         match style {
@@ -520,6 +546,7 @@ mod tests {
             clipboard_off: true,
             follow_cursor: true,
             thumbnail_input: true,
+            shortcut_mode: Some("focus".into()),
             view_style: Some(ViewStyle::Native { percent: 150 }),
             virtual_display: Some(VirtualDisplaySettings {
                 width: 2560,
@@ -578,6 +605,7 @@ mod tests {
             clipboard_off: false,
             follow_cursor: false,
             thumbnail_input: false,
+            shortcut_mode: None,
             view_style: None,
             virtual_display: None,
             last_used: 0,
@@ -595,6 +623,17 @@ mod tests {
         assert!(t.to_string().contains("follow_cursor = true"));
         assert!(!bare_table.contains_key("thumbnail_input"));
         assert!(t.to_string().contains("thumbnail_input = true"));
+        assert!(!bare_table.contains_key("shortcut_mode"));
+        assert!(t.to_string().contains("shortcut_mode = \"focus\""));
+        // 默认的和不认识的不写，读回来是默认
+        for m in ["fullscreen", "always"] {
+            let other = Device {
+                shortcut_mode: Some(m.into()),
+                ..d.clone()
+            };
+            let t = to_table(&other).unwrap();
+            assert!(!t.to_string().contains("shortcut_mode"), "{m}");
+        }
         assert!(t.to_string().contains("audio_off = true"));
         assert!(t.to_string().contains("av_sync = true"));
         assert!(t.to_string().contains("all_displays = true"));

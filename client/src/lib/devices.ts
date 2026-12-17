@@ -52,6 +52,7 @@ export function remember(
     clipboardOff: old?.clipboardOff ?? false,
     followCursor: old?.followCursor ?? false,
     thumbnailInput: old?.thumbnailInput ?? false,
+    shortcutMode: old?.shortcutMode ?? null,
     // 对方的公钥：连上时确认过的（第一次连上、或者用户信任了新的身份）代替旧的
     hostKey: seen.hostKey ?? old?.hostKey ?? null,
   };
@@ -62,7 +63,7 @@ export function remember(
 export function patchDevice(
   list: SavedDevice[],
   id: DeviceId,
-  patch: Partial<Pick<SavedDevice, "alias" | "quality" | "mouse" | "swapCtrlCommand" | "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff" | "followCursor" | "thumbnailInput">>,
+  patch: Partial<Pick<SavedDevice, "alias" | "quality" | "mouse" | "swapCtrlCommand" | "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff" | "followCursor" | "thumbnailInput" | "shortcutMode">>,
 ) {
   if (!list.some((d) => sameDevice(d, id))) return list;
   return list.map((d) => (sameDevice(d, id) ? { ...d, ...patch } : d));

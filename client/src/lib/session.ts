@@ -296,7 +296,7 @@ export class RemoteSession implements GamepadTarget {
   /** 按设备记住的偏好，只在对方报告 mac 平台时用于输入 */
   swapCtrlCommand = false;
   onInputSettingsChange: ((s: RemoteSession) => void) | null = null;
-  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff" | "followCursor" | "thumbnailInput">) => void) | null = null;
+  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays" | "audioOff" | "clipboardOff" | "followCursor" | "thumbnailInput" | "shortcutMode">) => void) | null = null;
   /** 系统快捷键只对本次连接生效（包括它的独立窗口），不影响其它电脑。 */
   shortcutMode: ShortcutMode = "fullscreen";
 
@@ -436,6 +436,7 @@ export class RemoteSession implements GamepadTarget {
         this.audioEnabled = !(saved.audioOff ?? false);
         this.followCursor = saved.followCursor ?? false;
         this.thumbnailInput = saved.thumbnailInput ?? false;
+        if (mode === "desktop") this.shortcutMode = saved.shortcutMode ?? "fullscreen";
         // 剪贴板：远程桌面时直接用；仅观看时不同步，记着恢复控制时用
         const clipboard = !(saved.clipboardOff ?? false);
         if (mode === "desktop") this.clipboardSync = clipboard;
@@ -2359,6 +2360,8 @@ export class RemoteSession implements GamepadTarget {
   setShortcutMode(mode: ShortcutMode) {
     if (this.mode !== "desktop" || this.shortcutMode === mode) return;
     this.shortcutMode = mode;
+    // 按设备记住（默认的"仅全屏时"不记）
+    this.onDisplaySettingsChange?.({ shortcutMode: mode === "fullscreen" ? null : mode });
     this.emit();
   }
 

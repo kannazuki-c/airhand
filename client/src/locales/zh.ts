@@ -503,7 +503,7 @@ export default {
   "shortcuts.local": "不接管",
   "shortcuts.fullscreen": "仅全屏时",
   "shortcuts.focus": "画面有焦点时（含窗口模式）",
-  "shortcuts.hint": "窗口模式下，点击画面接管 Win、Alt+Tab 等快捷键，长按 Esc 放开。仅对本次连接生效。",
+  "shortcuts.hint": "窗口模式下，点击画面接管 Win、Alt+Tab 等快捷键，长按 Esc 放开。按设备记住。",
   "shortcuts.locked": "长按 Esc 放开",
   "shortcuts.failed": "无法接管系统快捷键",
   "session.swapCtrlCommand": "互换 Ctrl 和 ⌘ Command",

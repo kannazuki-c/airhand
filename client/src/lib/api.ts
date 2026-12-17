@@ -17,6 +17,7 @@ import type { MediaView, ViewOutput } from "./console";
 import type { LocalFiles } from "./files";
 import type { Lang } from "./i18n";
 import type { AccentPref, BackdropPref, ThemePref } from "./theme";
+import type { ShortcutMode } from "./keyboard-lock";
 import type { VisibilityWindow } from "./visibility";
 
 export type Codec = "h264" | "h265" | "av1";
@@ -399,6 +400,8 @@ export interface SavedDevice {
   followCursor?: boolean;
   /** 强调一个显示器时缩小的那几个也能用鼠标操作，默认不能 */
   thumbnailInput?: boolean;
+  /** 系统快捷键发往远端（Windows 桌面版的窗口模式）；默认的"仅全屏时"不记 */
+  shortcutMode?: ShortcutMode | null;
   /** 远程桌面的本地显示方式。默认适应窗口不记，原始大小是 100%。 */
   viewStyle?: { mode: "localFit" } | { mode: "native"; percent: number } | null;
   /** 用户在普通桌面应用的虚拟屏设置，不是 Windows 读回的实际值。 */

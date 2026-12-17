@@ -491,7 +491,7 @@ const en: Record<MsgKey, Msg> = {
   "shortcuts.local": "Never",
   "shortcuts.fullscreen": "Only in fullscreen",
   "shortcuts.focus": "When the remote screen has focus",
-  "shortcuts.hint": "In a window, click the picture to capture Win, Alt+Tab and other shortcuts. Hold Esc to release. Applies to this connection only.",
+  "shortcuts.hint": "In a window, click the picture to capture Win, Alt+Tab and other shortcuts. Hold Esc to release. Remembered for each device.",
   "shortcuts.locked": "Hold Esc to release",
   "shortcuts.failed": "Can't capture system shortcuts",
   "session.swapCtrlCommand": "Swap Ctrl and ⌘ Command",
