@@ -162,6 +162,10 @@ fn commands() -> Vec<(Value, Command)> {
             Command::ViewOnly { sid: 3, on: true },
         ),
         (
+            json!({ "cmd": "call", "sid": 3, "on": true }),
+            Command::Call { sid: 3, on: true },
+        ),
+        (
             json!({ "cmd": "mic", "sid": 3, "enabled": true }),
             Command::Mic {
                 sid: 3,

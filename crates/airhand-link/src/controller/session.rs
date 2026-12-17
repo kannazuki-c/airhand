@@ -19,7 +19,7 @@ use crate::transport::write_lane;
 use airhand_proto::media::{self, VideoHeader};
 use airhand_proto::session::{
     AppWindow, ApplicationState, ByeReason, Codec, ControllerDatagram, ControllerMsg, DirectOffer,
-    DisplayInfo, ExtensionState, GamepadSupport, HostMsg, MAX_GAMEPADS, MicState, Notice, Platform,
+    CallState, DisplayInfo, ExtensionState, GamepadSupport, HostMsg, MAX_GAMEPADS, MicState, Notice, Platform,
     PrivacyState, REPORT_EVERY, SystemAction, VideoReport, VirtualDisplayStatus,
 };
 use airhand_proto::terminal::{TermError, TermEvent};
@@ -307,6 +307,12 @@ pub enum SessionEvent {
     /// 被控端不支持（版本旧）时不会有。`detail`：出错时给排查问题用的技术信息（英文）
     Mic {
         state: MicState,
+        detail: Option<String>,
+    },
+    /// 能不能语音通话、是不是正在通话（见 `airhand_proto::session` 的"语音通话"）。会话开始时一次，之后有变化再来。
+    /// 被控端版本旧时不会有
+    Call {
+        state: CallState,
         detail: Option<String>,
     },
     Camera {
@@ -956,6 +962,15 @@ pub(super) async fn run(
                         MicState::Unsupported
                     };
                     let _ = out.event(SessionEvent::Mic { state, detail });
+                }
+                HostMsg::Call { state, detail } => {
+                    // 对方版本新增的状态：当作不能通话
+                    let state = if state.is_known() {
+                        state
+                    } else {
+                        CallState::Unsupported
+                    };
+                    let _ = out.event(SessionEvent::Call { state, detail });
                 }
                 HostMsg::HostMute { on, failed } => {
                     let _ = out.event(SessionEvent::HostMute { on, failed });

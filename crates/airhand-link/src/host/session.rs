@@ -168,6 +168,8 @@ pub enum Request {
     },
     /// 打开 / 关闭控制端的麦克风（见 [`MicSink`]）
     Mic(bool),
+    /// 开始 / 挂断语音通话（见 `airhand_proto::session` 的"语音通话"）
+    Call(bool),
     /// 控制端的摄像头：0 拔掉，非零是这次插入的代号。
     Camera(u32),
     CameraFrame {

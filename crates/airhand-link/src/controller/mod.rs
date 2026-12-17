@@ -257,6 +257,11 @@ pub enum Command {
         sid: u32,
         enabled: bool,
     },
+    /// 开始 / 挂断语音通话（见 `airhand_proto::session` 的"语音通话"）。通话期间界面照常打开麦克风、交声音包
+    Call {
+        sid: u32,
+        on: bool,
+    },
     Camera {
         sid: u32,
         generation: u32,
@@ -371,6 +376,7 @@ impl Command {
             | Command::HostMute { sid, .. }
             | Command::ViewOnly { sid, .. }
             | Command::Mic { sid, .. }
+            | Command::Call { sid, .. }
             | Command::Camera { sid, .. }
             | Command::Annotate { sid, .. }
             | Command::Privacy { sid, .. }
@@ -888,6 +894,7 @@ impl ControllerService {
                 s.mic.on.store(enabled, Ordering::Relaxed);
                 return s.tx.send(ControllerMsg::Mic { enabled });
             }
+            Command::Call { sid, on } => (sid, ControllerMsg::Call { on }),
             Command::Camera { sid, generation } => {
                 let sessions = self.inner.sessions.lock().unwrap();
                 let s = sessions.get(&sid).ok_or(Problem::NoSession)?;

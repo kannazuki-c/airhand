@@ -92,6 +92,11 @@ export const contract = {
       "sid": 3
     },
     {
+      "cmd": "call",
+      "on": true,
+      "sid": 3
+    },
+    {
       "cmd": "mic",
       "enabled": true,
       "sid": 3

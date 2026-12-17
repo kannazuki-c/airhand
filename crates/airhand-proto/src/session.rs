@@ -102,6 +102,19 @@
 //!   被控端只在打开着的时候接（同一时刻只给一个控制端，后来的是 [`MicState::Busy`]）；
 //! * 被控端没有声音放进去的时候虚拟麦克风里是静音。
 //!
+//! # 语音通话
+//!
+//! 远程会话里可以直接通话（不用另开通话软件）：
+//!
+//! * 被控端在 [`HostMsg::Hello`] 之后发 [`HostMsg::Call`]，说明能不能通话（[`CallState`]：平台不支持、
+//!   被控端的用户没允许、能通话、正在通话、被别的控制端占着、出错了），之后有变化再发；
+//! * 控制端在能通话时发 [`ControllerMsg::Call`] 开始，挂断时也发它。通话期间控制端的麦克风声音（照常走
+//!   [`ControllerMsg::Mic`] 和声音数据报）不放进虚拟麦克风，而是在被控端的默认输出上直接播放；
+//!   被控端把它自己的麦克风混进发给**这个**控制端的声音里（别的控制端收到的声音里没有）；
+//! * 被控端从发出去的系统声音里减掉它正在播放的控制端的声音：控制端听得到那台电脑上的所有声音和对方说话，
+//!   但听不到自己（不靠"谁说话时压低另一边"）；
+//! * 和所有会话数据一样端到端加密，中转看不到内容。同一时刻只和一个控制端通话。
+//!
 //! # 手柄
 //!
 //! 控制端接着的手柄（游戏手柄、手机的外接手柄）可以插到被控端上：被控端为每个手柄插上一个虚拟的有线
@@ -362,6 +375,15 @@ pub enum HostMsg {
         #[n(0)]
         generation: u32,
     },
+    /// 能不能语音通话（见模块说明的"语音通话"）。Hello 之后发一次，之后有变化再发。
+    /// `detail`：出错时给排查问题用的技术信息（英文）
+    #[n(28)]
+    Call {
+        #[n(0)]
+        state: CallState,
+        #[n(1)]
+        detail: Option<String>,
+    },
 }
 
 open_enum! {
@@ -544,6 +566,24 @@ open_enum! {
 }
 
 open_enum! {
+    /// 语音通话（见模块说明的"语音通话"）。不认识的值（对方版本新增的）控制端当作不能通话
+    pub enum CallState {
+        /// 这台被控端的平台还不支持
+        Unsupported = 0 => "unsupported",
+        /// 被控端的用户没有允许语音通话（设置 → 本机）
+        NotAllowed = 1 => "notAllowed",
+        /// 能通话：控制端发 [`ControllerMsg::Call`] 开始
+        Ready = 2 => "ready",
+        /// 正在和这个控制端通话
+        Active = 3 => "active",
+        /// 正在和另一个控制端通话（同一时刻只和一个）
+        Busy = 4 => "busy",
+        /// 打不开本机的麦克风或扬声器，被控端在重试
+        Failed = 5 => "failed",
+    }
+}
+
+open_enum! {
     /// 被控端的虚拟麦克风（见模块说明的"麦克风"）。不认识的值（对方版本新增的）控制端当作接不了
     pub enum MicState {
         /// 这台被控端的平台还不支持
@@ -643,6 +683,7 @@ impl HostMsg {
             | HostMsg::MediaPath { .. }
             | HostMsg::PathReport(_)
             | HostMsg::Mic { .. }
+            | HostMsg::Call { .. }
             | HostMsg::Camera { .. }
             | HostMsg::Annotation { .. }
             | HostMsg::Privacy { .. }
@@ -1119,6 +1160,12 @@ pub enum ControllerMsg {
         #[n(1)]
         action: Annotation,
     },
+    /// 开始 / 挂断语音通话（见模块说明的"语音通话"）。只在 [`HostMsg::Call`] 说能通话时开始
+    #[n(23)]
+    Call {
+        #[n(0)]
+        on: bool,
+    },
 }
 
 impl ControllerMsg {
@@ -1138,6 +1185,7 @@ impl ControllerMsg {
             | Self::ViewOnly { .. }
             | Self::Direct(_)
             | Self::Mic { .. }
+            | Self::Call { .. }
             | Self::Camera { .. }
             | Self::Annotate { .. }
             | Self::Privacy { .. }

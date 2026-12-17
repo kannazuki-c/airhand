@@ -543,6 +543,12 @@ export type Platform = "windows" | "mac" | "linux" | "android" | "ios";
  * 用 Steam Streaming Microphone 的旧版本 Windows 被控端还会发：noDevice = 打开转发时可安装驱动，
  * steamMissing = 需要先安装 Steam，setupFailed = 驱动未就绪。
  */
+/**
+ * 语音通话（见 airhand_proto::session 的"语音通话"）：unsupported = 对方平台不支持，notAllowed = 对方没在设置里允许，
+ * ready = 能通话，active = 正在和本机通话，busy = 对方正在和别的控制端通话，failed = 对方的麦克风或扬声器打不开（在重试）
+ */
+export type CallState = "unsupported" | "notAllowed" | "ready" | "active" | "busy" | "failed";
+
 export type MicState =
   | "unsupported"
   | "noDevice"
@@ -633,6 +639,7 @@ export type SessionEvent =
   | { type: "clipboard"; text: string }
   /** 被控端能不能接本机的麦克风：会话开始时一次，之后有变化再来；对方的版本旧时没有。detail：出错时的技术信息 */
   | { type: "mic"; state: MicState; detail: string | null }
+  | { type: "call"; state: CallState; detail: string | null }
   | { type: "camera"; generation: number; state: CameraState }
   | { type: "hostMute"; on: boolean; failed: boolean }
   | { type: "annotation"; generation: number }
@@ -720,6 +727,7 @@ export type Command =
   | { cmd: "virtualDisplay"; sid: number; settings: VirtualDisplaySettings }
   /** 打开 / 关闭本机的麦克风（打开之后 Worker 把编好的声音包发给控制端服务，见 media.ts 的 micMessage） */
   | { cmd: "mic"; sid: number; enabled: boolean }
+  | { cmd: "call"; sid: number; on: boolean }
   | { cmd: "camera"; sid: number; generation: number }
   /** 打开 / 关闭被控端的防窥模式，实际保护范围由对方的 privacy 状态说明 */
   | { cmd: "privacy"; sid: number; on: boolean }
