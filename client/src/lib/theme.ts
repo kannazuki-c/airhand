@@ -88,7 +88,7 @@ export function useResolvedTheme(): Theme {
 // 深色主题下文字和图标用提亮后的颜色，不然在深色底上看不清。
 // 默认用蓝色，和图标、0.4.7 的主色一致；想要纯黑白可以在设置里选"黑白"，也可以把 DEFAULT_ACCENT 改成 "none"。
 //
-// 样稿：选择记在 localStorage（桌面版之后应和外观一样记进 config.toml，打开窗口时注入 __AIRHAND_ACCENT__）。
+// 选的主题色：桌面版记在 config.toml（api.saveLook，打开窗口时注入 window.__AIRHAND_ACCENT__），网页版记在 localStorage。
 
 export type AccentPref = "none" | `#${string}`;
 
@@ -181,7 +181,7 @@ export function useAccentPref(): AccentPref {
 // ───────────────────────── 首页背景 ─────────────────────────
 //
 // plain：纯色底（默认）。waves：波浪（components/waves.svg 当遮罩）、glow：两团光晕，都用主题色染色，
-// 没选主题色时是单色的灰。<html data-backdrop> 决定用哪种（home.css）。同样先记在 localStorage。
+// 没选主题色时是单色的灰。<html data-backdrop> 决定用哪种（home.css）。和主题色一样记（注入的是 window.__AIRHAND_BACKDROP__）。
 
 export type BackdropPref = "plain" | "waves" | "glow";
 export const BACKDROPS: BackdropPref[] = ["plain", "waves", "glow"];

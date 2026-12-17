@@ -86,6 +86,8 @@ pub struct AppState {
     theme: Mutex<theme::Theme>,
     /// 控制台关闭再打开时沿用上次的光标设置。
     software_cursor: AtomicBool,
+    /// 主题色和首页背景（见 [`set_look`]）：控制台关闭再打开时注入。`None`：没选过
+    look: Mutex<(Option<String>, Option<String>)>,
 }
 
 #[cfg(windows)]
@@ -280,6 +282,7 @@ fn show_console_window(app: &AppHandle) {
     let state = app.state::<AppState>();
     let theme = *state.theme.lock().unwrap();
     let software_cursor = state.software_cursor.load(Ordering::Relaxed);
+    let (accent, backdrop) = state.look.lock().unwrap().clone();
     // Windows 上在主线程同步创建 WebView2 可能死锁，放到异步任务中创建
     tauri::async_runtime::spawn(async move {
         let handle = app.clone();
@@ -303,9 +306,11 @@ fn show_console_window(app: &AppHandle) {
             .title(console_title())
             // WebView 数据目录是临时的，建窗时注入当前语言、外观和软件光标偏好。
             .initialization_script(format!(
-                "window.__AIRHAND_LANG__ = {:?}; window.__AIRHAND_THEME__ = {:?}; window.__AIRHAND_SOFTWARE_CURSOR__ = {software_cursor};",
+                "window.__AIRHAND_LANG__ = {:?}; window.__AIRHAND_THEME__ = {:?}; window.__AIRHAND_SOFTWARE_CURSOR__ = {software_cursor}; window.__AIRHAND_ACCENT__ = {}; window.__AIRHAND_BACKDROP__ = {};",
                 i18n::current().code(),
-                theme.code()
+                theme.code(),
+                js_string(accent.as_deref()),
+                js_string(backdrop.as_deref()),
             ))
             .inner_size(1240.0, 820.0)
             .min_inner_size(780.0, 540.0)
@@ -947,6 +952,38 @@ fn set_theme(app: AppHandle, theme: theme::Theme) {
     apply_theme(&app, theme);
 }
 
+/// 注入脚本里的字符串（值已经检查过只有字母、数字和 #）；没有时是 `null`
+fn js_string(v: Option<&str>) -> String {
+    v.map_or_else(|| "null".into(), |v| format!("{v:?}"))
+}
+
+/// 主窗口切换主题色或首页背景（两个一起发），记进配置文件。控制台把连续的切换排好队，写完一次再发下一次
+#[tauri::command]
+async fn set_look(
+    state: tauri::State<'_, AppState>,
+    accent: String,
+    backdrop: String,
+) -> Result<(), Problem> {
+    if !theme::accent_ok(&accent) || !theme::backdrop_ok(&backdrop) {
+        return Err(Problem::failed("unknown accent or backdrop"));
+    }
+    *state.look.lock().unwrap() = (Some(accent.clone()), Some(backdrop.clone()));
+    #[cfg(windows)]
+    if state.service_mode {
+        if let Some(Hosting::Service(link)) = &state.services.lock().unwrap().host {
+            link.send(winsvc::ipc::ToAgent::SetLook { accent, backdrop });
+            return Ok(());
+        }
+        return Err(Problem::failed(
+            "the Airhand service isn't reachable from this session",
+        ));
+    }
+    tauri::async_runtime::spawn_blocking(move || config::save_look(&accent, &backdrop))
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))
+}
+
 #[tauri::command]
 async fn set_software_cursor(state: tauri::State<'_, AppState>, on: bool) -> Result<(), Problem> {
     state.software_cursor.store(on, Ordering::Relaxed);
@@ -1243,6 +1280,10 @@ pub fn run() {
             updater: Default::default(),
             theme: Mutex::new(config::settings().theme),
             software_cursor: AtomicBool::new(config::settings().software_cursor),
+            look: Mutex::new((
+                config::settings().accent.clone(),
+                config::settings().backdrop.clone(),
+            )),
         })
         // 控制台的麦克风（把本机的麦克风发给对方，见 client/src/lib/mic.ts）：用户在连接里打开了才会用到，
         // 直接允许，不再弹 WebView 自己的询问（控制台的数据目录是临时的，不然每次打开控制台都要问一遍）
@@ -1254,6 +1295,7 @@ pub fn run() {
             console_url,
             set_language,
             set_theme,
+            set_look,
             set_software_cursor,
             host_state,
             read_terminal,

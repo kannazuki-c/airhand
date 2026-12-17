@@ -14,7 +14,7 @@ import { problemText, updateProblemText } from "../lib/messages";
 import { OS } from "../lib/platform";
 import { normalizeFingerprint, validServer } from "../lib/server-config";
 import { serverStatus, store, useStore, type SettingsSection } from "../lib/store";
-import { ACCENTS, BACKDROPS, THEMES, setAccentPref, setBackdropPref, setThemePref, useAccentPref, useBackdropPref, useResolvedTheme, useThemePref, type AccentPref, type ThemePref } from "../lib/theme";
+import { ACCENTS, BACKDROPS, THEMES, getAccentPref, getBackdropPref, setAccentPref, setBackdropPref, setThemePref, useAccentPref, useBackdropPref, useResolvedTheme, useThemePref, type AccentPref, type BackdropPref, type ThemePref } from "../lib/theme";
 import {
   IconArrowLeft,
   IconCheck,
@@ -310,7 +310,7 @@ function AccentPicker() {
             name="accent"
             value={a.color}
             checked={accent === a.color}
-            onChange={() => setAccentPref(a.color)}
+            onChange={() => pickAccent(a.color)}
             aria-label={t(`accent.${a.id}`)}
           />
         </label>
@@ -320,12 +320,27 @@ function AccentPicker() {
           type="color"
           className="visually-hidden"
           value={custom ? accent : "#2563eb"}
-          onChange={(e) => setAccentPref(e.target.value as AccentPref)}
+          onChange={(e) => pickAccent(e.target.value as AccentPref)}
           aria-label={t("accent.custom")}
         />
       </label>
     </div>
   );
+}
+
+/** 切换并记下（桌面版的控制台每次打开都是新的数据目录，localStorage 留不住） */
+function saveLook() {
+  api.saveLook?.(getAccentPref(), getBackdropPref()).catch((e) => console.warn("can't save the accent and backdrop", e));
+}
+
+function pickAccent(color: AccentPref) {
+  setAccentPref(color);
+  saveLook();
+}
+
+function pickBackdrop(b: BackdropPref) {
+  setBackdropPref(b);
+  saveLook();
 }
 
 /** 首页背景：纯色 / 波浪 / 光晕 */
@@ -335,7 +350,7 @@ function BackdropPicker() {
   return (
     <div className="segmented" role="group" aria-label={t("backdrop.title")}>
       {BACKDROPS.map((b) => (
-        <button type="button" key={b} className={current === b ? "active" : ""} aria-pressed={current === b} onClick={() => setBackdropPref(b)}>
+        <button type="button" key={b} className={current === b ? "active" : ""} aria-pressed={current === b} onClick={() => pickBackdrop(b)}>
           {t(`backdrop.${b}`)}
         </button>
       ))}

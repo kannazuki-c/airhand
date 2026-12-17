@@ -16,7 +16,7 @@ import { webBackend } from "./backend/web";
 import type { MediaView, ViewOutput } from "./console";
 import type { LocalFiles } from "./files";
 import type { Lang } from "./i18n";
-import type { ThemePref } from "./theme";
+import type { AccentPref, BackdropPref, ThemePref } from "./theme";
 import type { VisibilityWindow } from "./visibility";
 
 export type Codec = "h264" | "h265" | "av1";
@@ -775,6 +775,8 @@ export interface Backend {
   setTheme(theme: ThemePref): Promise<void>;
   /** 桌面版在 config.toml 里记住软件光标开关；网页版由 store 写入浏览器存储。 */
   saveSoftwareCursor?(on: boolean): Promise<void>;
+  /** 桌面版在 config.toml 里记住主题色和首页背景（控制台的数据目录是临时的）；网页版由 theme.ts 写入浏览器存储 */
+  saveLook?(accent: AccentPref, backdrop: BackdropPref): Promise<void>;
   /** 语言被切换（包括在托盘菜单里切换） */
   onLangChanged(cb: (lang: Lang) => void): () => void;
   /** 让窗口全屏（桌面版；网页版只有网页全屏，什么也不做） */

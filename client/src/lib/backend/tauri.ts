@@ -21,7 +21,7 @@ import type {
 } from "../api";
 import { ConsoleLink } from "../console";
 import type { Lang } from "../i18n";
-import type { ThemePref } from "../theme";
+import type { AccentPref, BackdropPref, ThemePref } from "../theme";
 
 /** 把异步注册的监听变成同步返回的取消函数 */
 function unlistenLater(p: Promise<UnlistenFn>): () => void {
@@ -133,6 +133,20 @@ class DesktopConsole extends ConsoleLink implements Backend {
     const save = this.cursorSave.then(() => invoke<void>("set_software_cursor", { on }));
     this.cursorSave = save.catch(() => {});
     return save;
+  }
+
+  // 拖动取色器时会连续触发：只写停下来之后的那个，写入按顺序排队
+  private lookSave = Promise.resolve();
+  private lookTimer: ReturnType<typeof setTimeout> | undefined;
+  saveLook(accent: AccentPref, backdrop: BackdropPref) {
+    clearTimeout(this.lookTimer);
+    return new Promise<void>((resolve, reject) => {
+      this.lookTimer = setTimeout(() => {
+        const save = this.lookSave.then(() => invoke<void>("set_look", { accent, backdrop }));
+        this.lookSave = save.catch(() => {});
+        save.then(resolve, reject);
+      }, 300);
+    });
   }
 
   onLangChanged(cb: (lang: Lang) => void) {

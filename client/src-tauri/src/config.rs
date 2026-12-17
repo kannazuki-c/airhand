@@ -176,6 +176,11 @@ pub struct Settings {
     pub language: Option<Lang>,
     /// 主窗口的外观（`theme`）：跟随系统（默认）/ 浅色 / 深色。模板里没有它：在主窗口的设置里切换时写入（[`save_theme`]）
     pub theme: crate::theme::Theme,
+    /// 主窗口的主题色（`accent`）：`"none"` 或 `#rrggbb`。`None`：没选过，界面用默认色。模板里没有它：
+    /// 在主窗口的设置里切换时写入（[`save_look`]）
+    pub accent: Option<String>,
+    /// 首页背景（`backdrop`）：`"plain"` / `"waves"` / `"glow"`。`None`：没选过，纯色。同上
+    pub backdrop: Option<String>,
     /// 控制端在远程画面上自行绘制光标，默认用系统指针。
     pub software_cursor: bool,
     /// Windows 被控端是否接入虚拟 USB 键鼠。关闭时只用 SendInput，不影响手柄和麦克风。
@@ -235,6 +240,8 @@ impl Default for Settings {
             autostart: true,
             language: None,
             theme: crate::theme::Theme::System,
+            accent: None,
+            backdrop: None,
             software_cursor: false,
             #[cfg(windows)]
             usb_keyboard_mouse: true,
@@ -430,6 +437,20 @@ fn parse(text: &str) -> Result<Settings> {
         match crate::theme::Theme::from_code(v) {
             Some(t) => s.theme = t,
             None => warn!("config.toml: unknown theme {v:?}, following the system"),
+        }
+    }
+    if let Some(v) = doc.get("accent").and_then(|v| v.as_str()) {
+        if crate::theme::accent_ok(v) {
+            s.accent = Some(v.to_string());
+        } else {
+            warn!("config.toml: unknown accent {v:?}, using the default");
+        }
+    }
+    if let Some(v) = doc.get("backdrop").and_then(|v| v.as_str()) {
+        if crate::theme::backdrop_ok(v) {
+            s.backdrop = Some(v.to_string());
+        } else {
+            warn!("config.toml: unknown backdrop {v:?}, using the plain one");
         }
     }
     if let Some(on) = doc.get("software_cursor").and_then(Item::as_bool) {
@@ -929,6 +950,15 @@ fn regenerate(before: Option<&str>) -> Result<DocumentMut> {
     {
         put_theme(&mut doc, t);
     }
+    let accent = old
+        .get("accent")
+        .and_then(Item::as_str)
+        .filter(|v| crate::theme::accent_ok(v));
+    let backdrop = old
+        .get("backdrop")
+        .and_then(Item::as_str)
+        .filter(|v| crate::theme::backdrop_ok(v));
+    put_look(&mut doc, accent, backdrop);
     if let Some(on) = old.get("software_cursor").and_then(Item::as_bool) {
         put_software_cursor(&mut doc, on);
     }
@@ -1263,6 +1293,42 @@ fn theme_note() -> String {
     tr!(
         "# 主窗口的外观：\"system\"（跟随系统，默认）、\"light\"（浅色）或 \"dark\"（深色），在主窗口的设置里切换时记下\n",
         "# The main window's appearance: \"system\" (follow the system, the default), \"light\" or \"dark\", saved when you switch it in the main window's settings\n"
+    )
+}
+
+/// 保存主窗口的主题色和首页背景（设置里切换的）。不合法的值不写
+pub fn save_look(accent: &str, backdrop: &str) -> Result<()> {
+    let accent = Some(accent).filter(|v| crate::theme::accent_ok(v));
+    let backdrop = Some(backdrop).filter(|v| crate::theme::backdrop_ok(v));
+    edit(|doc| {
+        put_look(doc, accent, backdrop);
+        Ok(())
+    })
+}
+
+/// 写入 `accent`、`backdrop`（模板里没有：没选过时界面用默认值。加上时带一段说明）
+fn put_look(doc: &mut DocumentMut, accent: Option<&str>, backdrop: Option<&str>) {
+    if let Some(v) = accent {
+        put_setting(doc, "accent", toml_edit::value(v), accent_note);
+    }
+    if let Some(v) = backdrop {
+        put_setting(doc, "backdrop", toml_edit::value(v), backdrop_note);
+    }
+}
+
+/// `accent` 前面的说明
+fn accent_note() -> String {
+    tr!(
+        "# 主窗口的主题色：\"none\"（黑白）或 \"#rrggbb\"，在主窗口的设置里切换时记下\n",
+        "# The main window's accent color: \"none\" (black and white) or \"#rrggbb\", saved when you switch it in the main window's settings\n"
+    )
+}
+
+/// `backdrop` 前面的说明
+fn backdrop_note() -> String {
+    tr!(
+        "# 首页背景：\"plain\"（纯色）、\"waves\"（波浪）或 \"glow\"（光晕），在主窗口的设置里切换时记下\n",
+        "# The home page backdrop: \"plain\", \"waves\" or \"glow\", saved when you switch it in the main window's settings\n"
     )
 }
 
@@ -2568,6 +2634,24 @@ mod tests {
         assert!(parse(&again.to_string()).unwrap().software_cursor);
         put_software_cursor(&mut again, false);
         assert!(!parse(&again.to_string()).unwrap().software_cursor);
+    }
+
+    /// 主题色和首页背景：没选过时不写；选过的重新生成时接着用；写错了就当没选过
+    #[test]
+    fn look_is_saved() {
+        let mut doc = regenerate(None).unwrap();
+        let s = parse(&doc.to_string()).unwrap();
+        assert_eq!((s.accent, s.backdrop), (None, None));
+        put_look(&mut doc, Some("#7c3aed"), Some("waves"));
+        put_look(&mut doc, Some("none"), None);
+        let text = doc.to_string();
+        assert_eq!(text.matches("accent = ").count(), 1);
+        let again = regenerate(Some(&text)).unwrap().to_string();
+        let s = parse(&again).unwrap();
+        assert_eq!(s.accent.as_deref(), Some("none"));
+        assert_eq!(s.backdrop.as_deref(), Some("waves"));
+        let bad = parse("accent = \"blue\"\nbackdrop = \"stars\"").unwrap();
+        assert_eq!((bad.accent, bad.backdrop), (None, None));
     }
 
     /// 主窗口的外观：默认跟随系统；选过的写在设置里、再选只改值；文件被删掉重新生成时接着用；写错了就跟随系统

@@ -109,6 +109,11 @@ pub enum ToAgent {
     SetTheme {
         theme: crate::theme::Theme,
     },
+    /// 主窗口的设置里选的主题色和首页背景：写进 config.toml（值在控制台那边检查过，写之前再查一遍）
+    SetLook {
+        accent: String,
+        backdrop: String,
+    },
     /// 控制端的软件光标偏好，只写进 config.toml，不改变被控端的光标采集。
     SetSoftwareCursor {
         on: bool,
@@ -355,6 +360,15 @@ async fn handle(msg: ToAgent, agent: &Agent, hub: &StatusHub) -> Option<FromAgen
                 Err(e) => warn!("can't save the theme: {e}"),
             }
         }
+        ToAgent::SetLook { accent, backdrop } => {
+            let r = tokio::task::spawn_blocking(move || crate::config::save_look(&accent, &backdrop))
+                .await;
+            match r {
+                Ok(Ok(())) => debug!("accent and backdrop saved"),
+                Ok(Err(e)) => warn!("can't save the accent and backdrop: {e:#}"),
+                Err(e) => warn!("can't save the accent and backdrop: {e}"),
+            }
+        }
         ToAgent::SetSoftwareCursor { on } => {
             let r =
                 tokio::task::spawn_blocking(move || crate::config::save_software_cursor(on)).await;
@@ -539,9 +553,10 @@ async fn run(
 ) {
     let name = pipe_name(my_session());
     let mut seen_running = false;
-    // 断开期间选的界面语言、外观、软件光标、更新的设置：连上之后先发，不然就没记进配置文件
+    // 断开期间选的界面语言、外观、主题色、软件光标、更新的设置：连上之后先发，不然就没记进配置文件
     let mut lang = None;
     let mut theme = None;
+    let mut look = None;
     let mut software_cursor = None;
     let mut update = None;
     loop {
@@ -550,6 +565,7 @@ async fn run(
                 let first = [
                     lang.take(),
                     theme.take(),
+                    look.take(),
                     software_cursor.take(),
                     update.take(),
                 ];
@@ -576,6 +592,7 @@ async fn run(
             match msg {
                 ToAgent::SetLanguage { .. } => lang = Some(msg),
                 ToAgent::SetTheme { .. } => theme = Some(msg),
+                ToAgent::SetLook { .. } => look = Some(msg),
                 ToAgent::SetSoftwareCursor { .. } => software_cursor = Some(msg),
                 ToAgent::SetUpdate { .. } => update = Some(msg),
                 _ => {}
@@ -666,7 +683,7 @@ async fn talk(
     rx: &mut mpsc::UnboundedReceiver<ToAgent>,
     reads: &mut mpsc::Receiver<TerminalRead>,
     seen_running: &mut bool,
-    first: [Option<ToAgent>; 4],
+    first: [Option<ToAgent>; 5],
 ) -> Result<()> {
     let (r, mut w) = tokio::io::split(pipe);
     let mut lines = BufReader::new(r).lines();

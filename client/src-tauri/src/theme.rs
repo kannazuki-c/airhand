@@ -78,6 +78,17 @@ fn system_dark() -> Option<bool> {
     None
 }
 
+/// 主题色（`accent`）：`"none"`（黑白）或 `#rrggbb`。没写时界面用默认的蓝色（见 `client/src/lib/theme.ts`）
+pub fn accent_ok(s: &str) -> bool {
+    s == "none"
+        || (s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// 首页背景（`backdrop`）：`"plain"`（纯色，默认）、`"waves"`（波浪）或 `"glow"`（光晕）
+pub fn backdrop_ok(s: &str) -> bool {
+    matches!(s, "plain" | "waves" | "glow")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,3 +107,4 @@ mod tests {
         );
     }
 }
+
