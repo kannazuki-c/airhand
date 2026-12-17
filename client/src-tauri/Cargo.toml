@@ -61,6 +61,8 @@ winreg = "0.56"
 ureq = { version = "3", default-features = false, features = ["win-system-proxy"] }
 # #[implement] 展开的代码直接引用 windows_core（剪贴板里的文件：自己实现的 IDataObject、IStream）
 windows-core = "0.62"
+# 网页全屏时不让 Tauri 把窗口也设成全屏（见 src/fullscreen.rs 的 keep_window_on_page_fullscreen）。和 tauri-runtime-wry 用同一个版本
+webview2-com = "0.39"
 windows = { version = "0.62", features = [
   # Windows Graphics Capture：只采集选定的程序窗口，不截取桌面矩形
   "Graphics_Capture",

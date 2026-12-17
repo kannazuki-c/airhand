@@ -265,9 +265,12 @@ export class Popout {
     if (!this.ready || this.closed) return;
     this.fsAt = performance.now();
     this.applyFullscreenFlag(on);
+    // 进入时先让窗口全屏：Windows 上网页全屏时 Rust 端据此判断窗口该不该跟着全屏（见 fullscreen.rs）
+    if (on) await api.popouts?.setFullscreen(this.label, true).catch(() => {});
+    if (this.closed) return;
     if (WEB_FULLSCREEN) await pageFullscreen(this.doc).setImmersive(on);
     if (this.closed) return;
-    await api.popouts?.setFullscreen(this.label, on).catch(() => {});
+    if (!on) await api.popouts?.setFullscreen(this.label, false).catch(() => {});
     this.fsAt = performance.now();
     this.screen.focus({ preventScroll: true });
   }

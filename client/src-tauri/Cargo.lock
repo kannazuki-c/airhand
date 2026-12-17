@@ -114,6 +114,7 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
+ "webview2-com",
  "windows",
  "windows-core",
  "winreg",

@@ -64,6 +64,8 @@ pub fn on_new_window(
     let builder = builder.incognito(true);
     match builder.build() {
         Ok(window) => {
+            #[cfg(windows)]
+            crate::fullscreen::keep_window_on_page_fullscreen(&window);
             place(app, &window, size);
             let _ = window.show();
             let _ = window.set_focus();

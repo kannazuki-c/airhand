@@ -42,6 +42,7 @@ pub fn webview_inset() -> f64 {
 
 #[cfg(not(target_os = "macos"))]
 pub fn set(window: &WebviewWindow, on: bool) -> tauri::Result<()> {
+    mark(window.label(), on);
     if on {
         window.set_fullscreen(true)?;
         pause_edge_resize(window, true)
@@ -49,6 +50,59 @@ pub fn set(window: &WebviewWindow, on: bool) -> tauri::Result<()> {
         pause_edge_resize(window, false)?;
         window.set_fullscreen(false)
     }
+}
+
+/// 界面要哪些窗口全屏（窗口的 label）。网页全屏时据此判断窗口该不该跟着全屏，见 [`keep_window_on_page_fullscreen`]
+#[cfg(windows)]
+static WANTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// 记下界面要不要这个窗口全屏（控制台窗口在 [`set`] 里记；弹出窗口由调用方记）
+pub fn mark(label: &str, on: bool) {
+    #[cfg(windows)]
+    {
+        let mut wanted = WANTED.lock().unwrap_or_else(|e| e.into_inner());
+        wanted.retain(|l| l != label);
+        if on {
+            wanted.push(label.to_string());
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (label, on);
+}
+
+/// Windows：Tauri 在网页里有全屏元素时把整个窗口也设成全屏（tauri-runtime-wry 接了 WebView2 的
+/// ContainsFullScreenElementChanged）。窗口模式下接管系统快捷键只是为了键盘锁让网页全屏
+/// （见 client/src/lib/keyboard-lock.ts），窗口不能跟着全屏，不然点一下画面任务栏就被盖住、离开时又出来。
+/// 这里也接这个事件：界面没要这个窗口全屏时，马上把它恢复。界面要全屏时先让窗口全屏、再让网页全屏，
+/// 所以真正的全屏不会被撤销
+#[cfg(windows)]
+pub fn keep_window_on_page_fullscreen(window: &WebviewWindow) {
+    use webview2_com::ContainsFullScreenElementChangedEventHandler;
+    let w = window.clone();
+    let _ = window.with_webview(move |wv| unsafe {
+        let Ok(core) = wv.controller().CoreWebView2() else {
+            return;
+        };
+        let mut token = Default::default();
+        let _ = core.add_ContainsFullScreenElementChanged(
+            &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+                let mut contains = windows::core::BOOL::default();
+                sender
+                    .ok_or_else(windows::core::Error::empty)?
+                    .ContainsFullScreenElement(&mut contains)?;
+                let wanted = WANTED
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .any(|l| l == w.label());
+                if contains.as_bool() && !wanted {
+                    let _ = w.set_fullscreen(false);
+                }
+                Ok(())
+            })),
+            &mut token,
+        );
+    });
 }
 
 #[cfg(windows)]

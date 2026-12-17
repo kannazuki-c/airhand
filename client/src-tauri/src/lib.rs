@@ -335,6 +335,8 @@ fn show_console_window(app: &AppHandle) {
         let built = builder.build();
         match built {
             Ok(w) => {
+                #[cfg(windows)]
+                fullscreen::keep_window_on_page_fullscreen(&w);
                 if theme.dark().is_none()
                     && let Ok(t) = w.theme()
                 {
@@ -1105,7 +1107,10 @@ fn warp_pointer(window: tauri::WebviewWindow, x: f64, y: f64) -> Result<(), Prob
 #[tauri::command]
 fn popout_set_fullscreen(app: AppHandle, label: String, on: bool) -> Result<(), Problem> {
     match popout::window(&app, &label) {
-        Some(w) => w.set_fullscreen(on).map_err(Problem::failed),
+        Some(w) => {
+            fullscreen::mark(&label, on);
+            w.set_fullscreen(on).map_err(Problem::failed)
+        }
         None => Ok(()),
     }
 }

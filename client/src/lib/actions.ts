@@ -316,8 +316,10 @@ const WEB_FULLSCREEN = !(api.frame && OS === "mac");
 
 /** 进入 / 退出全屏（网页全屏 + 键盘锁定 + 窗口全屏）。可以重复调用 */
 export async function applyFullscreen(on: boolean) {
+  // 进入时先让窗口全屏：Windows 上网页全屏时 Rust 端据此判断窗口该不该跟着全屏（见 fullscreen.rs）
+  if (on) await api.setWindowFullscreen(true).catch(() => {});
   if (WEB_FULLSCREEN) await pageFullscreen(document).setImmersive(on);
-  await api.setWindowFullscreen(on).catch(() => {});
+  if (!on) await api.setWindowFullscreen(false).catch(() => {});
 }
 
 export async function toggleFullscreen() {
