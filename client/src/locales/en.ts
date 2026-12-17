@@ -203,6 +203,8 @@ const en: Record<MsgKey, Msg> = {
   "audioExclude.hint": "Pick from the programs playing sound, such as a voice call app, so the controller doesn't hear its own echo when calling this computer. Only one at a time",
   "audioExclude.none": "Include everything",
   "audioExclude.notPlaying": "{app} (not playing now)",
+  "voiceCall.title": "Allow voice calls",
+  "voiceCall.hint": "The controller can talk with you during a remote session. Your microphone records only during a call and goes only to the controller you're talking with",
   "displayGpu.title": "Virtual display GPU",
   "displayGpu.hint": "Applies the next time the virtual display is enabled. Physical monitors are unaffected.",
   "displayGpu.auto": "Automatic (prefer AV1 hardware encoding, then HEVC)",
@@ -605,6 +607,7 @@ const en: Record<MsgKey, Msg> = {
 
   "audio.muted": "Remote sound is off on this device",
   "audio.hostMuteHint": "Mute the host’s default output without stopping audio streaming. Restored on disconnect",
+  "audio.hostMuteInCall": "Not during a call, or they couldn't hear you",
   "audio.hostMuteFailed": "Couldn’t mute the host. Check its default output device",
   "audio.jitter": "Jitter buffer {ms} ms",
   "audio.remote": "Sound playing on the remote computer",
@@ -660,6 +663,23 @@ const en: Record<MsgKey, Msg> = {
   "mic.local.denied": "Microphone access isn't allowed: allow it in your browser's site settings or your system's privacy settings",
   "mic.local.noDevice": "This computer has no microphone",
   "mic.local.failed": "Can't open this computer's microphone",
+
+  // Voice call inside a remote session
+  "call.title": "Voice call",
+  "call.start": "Start a voice call",
+  "call.inCall": "In a call (click to hang up)",
+  "call.notAllowed": "The remote computer doesn't allow voice calls: on that computer, Settings → This device → Allow voice calls",
+  "call.busy": "The remote computer is in a call with another controller",
+  "call.failed": "The remote computer can't open its microphone or speakers ({detail})",
+  "call.connecting": "Connecting…",
+  "call.active": "In call",
+  "call.retrying": "The remote computer can't open its microphone or speakers, retrying…",
+  "call.encrypted": "End-to-end encrypted",
+  "call.muteMic": "Mute",
+  "call.unmuteMic": "Unmute",
+  "call.micOff": "Your microphone is off",
+  "call.hangUp": "Hang up",
+  "mic.inCall": "In a call: your voice plays on the remote computer's headphones or speakers. Turn this off to mute",
 
   // Privacy mode: the host decides how to hide the desktop and whether to block local input
   "connect.extension": "Extend display",

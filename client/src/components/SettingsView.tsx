@@ -430,7 +430,7 @@ function HostPage({ host }: { host: HostState }) {
         </Group>
       )}
 
-      {(host.viewOnly != null || host.lockOnEnd !== null || host.remoteTerminal !== null || host.waylandMode || host.usbKeyboardMouse != null || host.virtualDisplayGpu != null || host.privacySettings || host.preventSleep !== null || host.audioExclude != null || awdl) && (
+      {(host.viewOnly != null || host.lockOnEnd !== null || host.remoteTerminal !== null || host.waylandMode || host.usbKeyboardMouse != null || host.virtualDisplayGpu != null || host.privacySettings || host.preventSleep !== null || host.audioExclude != null || host.voiceCall != null || awdl) && (
         <Group title={t("settings.remote")}>
           {host.viewOnly != null && (
             <ToggleRow
@@ -459,6 +459,15 @@ function HostPage({ host }: { host: HostState }) {
             />
           )}
           {host.audioExclude != null && <AudioExcludeRow value={host.audioExclude.app} />}
+          {host.voiceCall != null && (
+            <ToggleRow
+              title={t("voiceCall.title")}
+              desc={t("voiceCall.hint")}
+              checked={host.voiceCall}
+              waitForHost
+              onChange={(on) => hostAction({ cmd: "setVoiceCall", on })}
+            />
+          )}
           {host.waylandMode && (
             <Row title={t("wayland.title")} desc={<span id={waylandHint}>{t("wayland.hint")}</span>} stack>
               <div className="segmented wrap" role="group" aria-label={t("wayland.title")} aria-describedby={waylandHint}>

@@ -84,11 +84,11 @@ function sessionHarness(connect?: (code: string, resume: any, opts: any, clipboa
       command: async (c: any) => {
         calls.push(
           c.cmd === "settings" || c.cmd === "virtualDisplay" ? [c.cmd, c.sid, c.settings]
-          : c.cmd === "mic" ? [c.cmd, c.sid, c.enabled]
+          : c.cmd === "mic" || c.cmd === "audio" ? [c.cmd, c.sid, c.enabled]
           : c.cmd === "camera" ? [c.cmd, c.sid, c.generation]
           : c.cmd === "annotate" ? [c.cmd, c.sid, c.generation, plain(c.action)]
           : c.cmd === "orientExtension" ? [c.cmd, c.sid, c.landscape]
-          : c.cmd === "privacy" || c.cmd === "extend" || c.cmd === "hostMute" || c.cmd === "viewOnly" ? [c.cmd, c.sid, c.on]
+          : c.cmd === "privacy" || c.cmd === "extend" || c.cmd === "hostMute" || c.cmd === "viewOnly" || c.cmd === "call" ? [c.cmd, c.sid, c.on]
           : c.cmd === "view" ? [c.cmd, c.sid, plain(c.streams)]
           : c.cmd === "application" ? [c.cmd, c.sid, c.window]
           : [c.cmd, c.sid],
@@ -1474,6 +1474,153 @@ test("麦克风：对方说了能接、开关打开、正在查看时才告诉�
   s.micState = "unsupported";
   s.syncMic();
   assert.equal(mics().length, sent);
+});
+
+/** 用真正的 syncMic / syncAudio 的会话：本机麦克风、声音的开关记在 local 里 */
+function callHarness(micState: string | null, micEnabled = false) {
+  const h = sessionHarness();
+  const s = h.session;
+  const local: string[] = [];
+  Object.assign(s, {
+    sid: 7, state: "live", mode: "desktop", foreground: true,
+    micEnabled, micState, micDetail: null, micError: null, micOn: false, micCapturing: false,
+    callState: null, callDetail: null, inCall: false, callSince: null, micBeforeCall: false,
+    audioEnabled: false, audioOn: false, notice: null, audioError: null,
+    audio: { enable: () => local.push("play"), disable: () => local.push("silence") },
+    mic: { start: async () => { local.push("record"); }, stop: () => local.push("stopRecording") },
+  });
+  delete s.syncMic;
+  delete s.syncAudio;
+  const sent = (cmd: string) => h.calls.filter((c) => Array.isArray(c) && c[0] === cmd).map((c) => c[2]);
+  return { h, s, local, sent };
+}
+
+test("语音通话：对方说了才能打；发起时告诉对方、打开麦克风，接通了才发麦克风、开始计时；挂断时麦克风回到原样", () => {
+  const { s, local, sent } = callHarness("noDriver");
+  // 对方没允许、正在和别人通话：打不了
+  s.onEvent({ type: "call", state: "notAllowed", detail: null });
+  assert.equal(s.callState, "notAllowed");
+  assert.equal(s.canCall, false);
+  s.startCall();
+  s.onEvent({ type: "call", state: "busy", detail: null });
+  s.startCall();
+  assert.deepEqual(sent("call"), []);
+  assert.equal(s.inCall, false);
+
+  s.onEvent({ type: "call", state: "ready", detail: null });
+  assert.equal(s.canCall, true);
+  s.startCall();
+  assert.deepEqual(sent("call"), [true]);
+  assert.equal(s.inCall, true);
+  assert.equal(s.micEnabled, true);
+  // 关着声音也要播放（对方说话混在远程声音里）；接通之前不发麦克风，也不让对方去准备虚拟麦克风
+  assert.deepEqual(sent("audio"), [true]);
+  assert.deepEqual(sent("mic"), []);
+  assert.equal(s.callSince, null);
+  // 发起之前的 ready 晚到了：接着等
+  s.onEvent({ type: "call", state: "ready", detail: null });
+  assert.equal(s.inCall, true);
+
+  // 接通：开始计时、发麦克风（对方的虚拟麦克风没有驱动也照样发：通话放在扬声器里）
+  const before = Date.now();
+  s.onEvent({ type: "call", state: "active", detail: null });
+  assert.ok(typeof s.callSince === "number" && s.callSince >= before);
+  assert.deepEqual(sent("mic"), [true]);
+  assert.deepEqual(local, ["play", "record"]);
+  assert.equal(s.micLive, true);
+  // 切到别的标签：通话不断
+  s.setForeground(false);
+  assert.deepEqual(sent("mic"), [true]);
+  assert.deepEqual(sent("audio"), [true]);
+  s.setForeground(true);
+
+  // 静音：不发声音，通话还在
+  s.setCallMuted(true);
+  assert.equal(s.callMuted, true);
+  assert.equal(s.inCall, true);
+  assert.deepEqual(sent("mic"), [true, false]);
+  s.setCallMuted(false);
+  assert.equal(s.callMuted, false);
+  assert.deepEqual(sent("mic"), [true, false, true]);
+
+  // 对方的设备出错在重试：先不发麦克风，通话和计时都留着；恢复后接着发
+  const since = s.callSince;
+  s.onEvent({ type: "call", state: "failed", detail: "0x88890004" });
+  assert.equal(s.inCall, true);
+  assert.equal(s.callDetail, "0x88890004");
+  assert.equal(s.callSince, since);
+  assert.deepEqual(sent("mic"), [true, false, true, false]);
+  s.onEvent({ type: "call", state: "active", detail: null });
+  assert.equal(s.callSince, since);
+  assert.deepEqual(sent("mic"), [true, false, true, false, true]);
+
+  // 挂断：告诉对方，麦克风回到通话前（关着），声音回到用户的开关（关着）
+  s.hangUp();
+  assert.deepEqual(sent("call"), [true, false]);
+  assert.equal(s.inCall, false);
+  assert.equal(s.callSince, null);
+  assert.equal(s.micEnabled, false);
+  assert.deepEqual(sent("mic"), [true, false, true, false, true, false]);
+  assert.deepEqual(sent("audio"), [true, false]);
+  assert.equal(s.canCall, true);
+  // 对方在收到挂断之前回的接通：再说一遍不要
+  s.onEvent({ type: "call", state: "ready", detail: null });
+  s.startCall();
+  s.hangUp();
+  s.onEvent({ type: "call", state: "active", detail: null });
+  assert.deepEqual(sent("call"), [true, false, true, false, false]);
+  assert.equal(s.inCall, false);
+});
+
+test("语音通话：通话前开着的麦克风挂断后还开着；对方结束、断线、仅观看时通话结束", () => {
+  const { s, sent } = callHarness("ready", true);
+  s.syncMic();
+  assert.deepEqual(sent("mic"), [true]);
+  s.onEvent({ type: "call", state: "ready", detail: null });
+  // 接通之前先停一下（免得通话的声音落进虚拟麦克风），接通了改放在对方的扬声器里
+  s.startCall();
+  assert.deepEqual(sent("mic"), [true, false]);
+  s.onEvent({ type: "call", state: "active", detail: null });
+  assert.deepEqual(sent("mic"), [true, false, true]);
+  // 挂断后接着发给虚拟麦克风（对方按通话状态换地方，不用再说）
+  s.hangUp();
+  assert.equal(s.micEnabled, true);
+  assert.deepEqual(sent("mic"), [true, false, true]);
+
+  // 对方关掉了允许通话：本机这边结束，不用再告诉对方
+  s.onEvent({ type: "call", state: "ready", detail: null });
+  s.startCall();
+  s.onEvent({ type: "call", state: "active", detail: null });
+  s.onEvent({ type: "call", state: "notAllowed", detail: null });
+  assert.equal(s.inCall, false);
+  assert.equal(s.callSince, null);
+  assert.equal(s.micEnabled, true);
+  assert.deepEqual(sent("call"), [true, false, true]);
+
+  // 对方那边结束了（接通过之后回到 ready）
+  s.onEvent({ type: "call", state: "ready", detail: null });
+  s.startCall();
+  s.onEvent({ type: "call", state: "active", detail: null });
+  s.onEvent({ type: "call", state: "ready", detail: null });
+  assert.equal(s.inCall, false);
+  assert.equal(s.callSince, null);
+
+  // 断线：通话结束，重连后不自动重拨
+  s.startCall();
+  s.onEvent({ type: "call", state: "active", detail: null });
+  s.onEvent({ type: "closed", reason: { kind: "peerLeft" }, retry: false });
+  assert.equal(s.inCall, false);
+  assert.equal(s.callSince, null);
+  assert.equal(s.micEnabled, true);
+  assert.deepEqual(sent("call"), [true, false, true, true, true]);
+
+  // 仅观看、应用、扩展屏：不显示、不能打
+  const other = callHarness("ready");
+  other.s.mode = "viewOnly";
+  other.s.onEvent({ type: "call", state: "ready", detail: null });
+  assert.equal(other.s.callState, null);
+  other.s.startCall();
+  assert.deepEqual(other.sent("call"), []);
 });
 
 test("扩展屏独立握手，保留分辨率，不能开启防窥或切回主屏", async () => {

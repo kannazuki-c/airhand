@@ -251,6 +251,8 @@ export interface HostState {
   virtualDisplayGpu: string | null;
   /** Windows：远程声音里不包括的程序（文件名，null = 都包括）。这个系统不能排除、旧版服务时整个是 null */
   audioExclude?: { app: string | null } | null;
+  /** 允许控制端在远程时和本机的用户语音通话。这个系统不能通话、旧版服务时为 null（不显示） */
+  voiceCall?: boolean | null;
   /** Windows、macOS：旧版服务没有 policy；只有支持隐私屏保的 Windows 可以选择防窥方式。 */
   privacySettings: {
     policy: PrivacyPolicy | null;
@@ -282,6 +284,7 @@ export type HostAction =
   | { cmd: "forgetPaired" }
   | { cmd: "setLockOnEnd"; on: boolean }
   | { cmd: "setAudioExclude"; app: string | null }
+  | { cmd: "setVoiceCall"; on: boolean }
   | { cmd: "setRemoteTerminal"; on: boolean }
   | { cmd: "setViewOnly"; on: boolean }
   | { cmd: "setWaylandMode"; mode: NonNullable<HostState["waylandMode"]> }
@@ -538,17 +541,17 @@ export type FileError =
 export type Platform = "windows" | "mac" | "linux" | "android" | "ios";
 
 /**
- * 被控端能不能接本机的麦克风（airhand_proto::session::MicState）：unsupported = 那个平台还不支持；
- * noDriver = Windows 缺驱动 usbip-win2，preparing = 正在准备设备。
- * 用 Steam Streaming Microphone 的旧版本 Windows 被控端还会发：noDevice = 打开转发时可安装驱动，
- * steamMissing = 需要先安装 Steam，setupFailed = 驱动未就绪。
- */
-/**
  * 语音通话（见 airhand_proto::session 的"语音通话"）：unsupported = 对方平台不支持，notAllowed = 对方没在设置里允许，
  * ready = 能通话，active = 正在和本机通话，busy = 对方正在和别的控制端通话，failed = 对方的麦克风或扬声器打不开（在重试）
  */
 export type CallState = "unsupported" | "notAllowed" | "ready" | "active" | "busy" | "failed";
 
+/**
+ * 被控端能不能接本机的麦克风（airhand_proto::session::MicState）：unsupported = 那个平台还不支持；
+ * noDriver = Windows 缺驱动 usbip-win2，preparing = 正在准备设备。
+ * 用 Steam Streaming Microphone 的旧版本 Windows 被控端还会发：noDevice = 打开转发时可安装驱动，
+ * steamMissing = 需要先安装 Steam，setupFailed = 驱动未就绪。
+ */
 export type MicState =
   | "unsupported"
   | "noDevice"

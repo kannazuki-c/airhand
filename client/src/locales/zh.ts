@@ -209,6 +209,8 @@ export default {
   "audioExclude.hint": "从正在出声的程序里选，例如语音通话软件：对方打电话过来时，不会从远程声音里听到自己的回声。一次只能选一个",
   "audioExclude.none": "都包括",
   "audioExclude.notPlaying": "{app}（现在没出声）",
+  "voiceCall.title": "允许语音通话",
+  "voiceCall.hint": "控制端可以在远程时和你语音通话：你的麦克风只在通话时录音，只发给正在通话的那一方",
   "displayGpu.title": "虚拟显示器渲染显卡",
   "displayGpu.hint": "下次启用虚拟显示器时生效，不影响本机显示器",
   "displayGpu.auto": "自动选择（优先 AV1 硬件编码，其次 HEVC）",
@@ -643,6 +645,7 @@ export default {
   // 声音 / 音画同步提示
   "audio.muted": "本机不播放远程声音",
   "audio.hostMuteHint": "只静音对方的默认输出，不关闭声音传输。断开后自动恢复",
+  "audio.hostMuteInCall": "通话时不能静音对方，不然对方听不到你",
   "audio.hostMuteFailed": "未能静音，请检查对方的默认输出设备",
   "audio.jitter": "抖动缓冲 {ms} ms",
   "audio.remote": "对方电脑正在播放的声音",
@@ -672,6 +675,23 @@ export default {
   "mic.local.denied": "没有允许使用麦克风：请在浏览器的网站设置或系统的隐私设置里允许",
   "mic.local.noDevice": "本机没有可用的麦克风",
   "mic.local.failed": "无法打开本机麦克风",
+
+  // 语音通话：在远程会话里直接和对方说话（对方的麦克风混在远程声音里，你的声音在对方的耳机 / 扬声器里播放）
+  "call.title": "语音通话",
+  "call.start": "和对方语音通话",
+  "call.inCall": "通话中（点击挂断）",
+  "call.notAllowed": "对方没有允许语音通话：对方的 设置 → 本机 → 允许语音通话",
+  "call.busy": "对方正在和另一个控制端通话",
+  "call.failed": "对方的麦克风或扬声器打不开（{detail}）",
+  "call.connecting": "正在接通…",
+  "call.active": "通话中",
+  "call.retrying": "对方的麦克风或扬声器打不开，正在重试…",
+  "call.encrypted": "端到端加密",
+  "call.muteMic": "关闭麦克风",
+  "call.unmuteMic": "打开麦克风",
+  "call.micOff": "你的麦克风已关闭",
+  "call.hangUp": "挂断",
+  "mic.inCall": "通话中：你的声音在对方的耳机或扬声器里播放，关掉就是静音",
 
   // 防窥模式：对方决定遮挡方式和是否拦截本机键鼠
   "connect.extension": "扩展屏幕",

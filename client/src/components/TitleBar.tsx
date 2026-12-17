@@ -33,6 +33,7 @@ import {
   IconTerminal,
   IconAppWindow,
   IconExtension,
+  IconPhone,
   IconWarn,
   IconWinClose,
   IconWinMaximize,
@@ -238,6 +239,9 @@ function SessionTab({
             <IconAppWindow size={16} className={`tab-term ${s.state}`} />
           ) : s.extension ? (
             <IconExtension size={16} className={`tab-term ${s.state}`} />
+          ) : s.inCall ? (
+            // 通话中（切到别的标签时通话也不断）：看得出是哪个标签在通话
+            <IconPhone size={14} className="tab-call" />
           ) : s.viewOnly ? (
             <IconEye size={16} className={`tab-term ${s.state}`} />
           ) : (

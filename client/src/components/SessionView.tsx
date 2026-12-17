@@ -58,6 +58,7 @@ import { QualityPanel, fmtKbps } from "./QualityPanel";
 import { VirtualDisplayPanel } from "./VirtualDisplayPanel";
 import { ApplicationPicker, ApplicationStatus, DetachedApplication } from "./ApplicationPanel";
 import { AnnotationPanel, AnnotationToggle } from "./Annotation";
+import { CallButton, CallPanel } from "./CallPanel";
 
 /** 把会话的 canvas 挂到当前位置（同一时刻只会挂在一个地方） */
 export function CanvasHost({ s, interactive }: { s: RemoteSession; interactive: boolean }) {
@@ -668,7 +669,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
                     <span>
                       <span id={`${hostMuteId}-label`}>{t("session.hostMute")}</span>
                       <span id={`${hostMuteId}-hint`} className="muted small block" aria-live="polite">
-                        {t(s.hostMuteFailed ? "audio.hostMuteFailed" : "audio.hostMuteHint")}
+                        {t(s.inCall ? "audio.hostMuteInCall" : s.hostMuteFailed ? "audio.hostMuteFailed" : "audio.hostMuteHint")}
                       </span>
                     </span>
                     <input
@@ -678,6 +679,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
                       type="checkbox"
                       className="switch"
                       checked={s.hostMute}
+                      disabled={s.inCall && !s.hostMute}
                       onChange={(e) => s.setHostMute(e.target.checked)}
                     />
                   </label>
@@ -745,6 +747,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
               )}
             </div>
           )}
+          {live && <CallButton s={s} onBlocked={setToast} />}
           {s.privacyState !== null && (
             // 防窥模式：对方说了它的状态才显示（Windows、macOS 被控端）；开不了的也显示，在菜单里说明为什么
             <div className="menu-anchor">
@@ -905,6 +908,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
           )
         )}
         {live && <DisplayIsland s={s} />}
+        {s.inCall && <CallPanel s={s} name={title} />}
         {live && s.annotating && <AnnotationPanel s={s} screen={s.screen} />}
         {dropping && <div className="drop-hint">{t("session.dropFiles")}</div>}
 
@@ -1099,11 +1103,14 @@ function CameraSwitch({ s, output }: { s: RemoteSession; output: boolean }) {
 }
 
 function micProblem(s: RemoteSession): boolean {
+  if (s.inCall) return s.micError !== null;
   return s.micError !== null || (s.micEnabled && s.micState !== "ready");
 }
 
 function micHint(s: RemoteSession): string {
   if (s.micError !== null) return t(`mic.local.${s.micError}` as const);
+  // 通话中这个开关就是通话的麦克风：声音不进虚拟麦克风
+  if (s.inCall) return t("mic.inCall");
   const device = "Airhand Microphone";
   switch (s.micState) {
     case "noDriver":
