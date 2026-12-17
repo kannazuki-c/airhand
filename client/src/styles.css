@@ -392,7 +392,7 @@ html.os-linux:not(.maximized) .app:not(.immersive)::after {
 }
 .home-tab .tab-title { -webkit-mask-image: none; mask-image: none; }
 .home-tab .tab-icon { width: auto; height: auto; }
-.home-tab .logo, .about-head .logo { color: var(--primary-text); }
+.home-tab .logo, .about-head .logo { color: var(--text); }
 .web-label {
   padding-left: 12px;
   margin-left: 4px;
