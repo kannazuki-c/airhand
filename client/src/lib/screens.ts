@@ -59,6 +59,43 @@ export function layoutTiles(placed: Rect[], area: { w: number; h: number } | nul
 }
 
 /**
+ * 强调一个显示器（多屏时底部的岛台选的）：它放大在左边，其他的缩成缩略图竖着排在右边，都在 `area`（设备像素）里。
+ * 只改这边怎么摆，向对方要的分辨率仍按拼在一起算（见 session.ts 的 wantedView）。`gap`：块之间的空隙（设备像素）。
+ * 返回每一块（和 `ds` 一一对应，相对整体的左上角）和整体的大小
+ */
+export function focusTiles(
+  ds: Pick<DisplayInfo, "width" | "height">[],
+  focus: number,
+  area: { w: number; h: number },
+  gap: number,
+): { tiles: Rect[]; w: number; h: number } {
+  const size = ds.map((d) => ({ w: Math.max(1, d.width), h: Math.max(1, d.height) }));
+  const others = size.map((_, i) => i).filter((i) => i !== focus);
+  const thumbW = Math.max(1, Math.round(area.w * 0.2));
+  // 缩略图按宽度排，太高了一起缩小
+  const heights = others.map((i) => (thumbW * size[i].h) / size[i].w);
+  const total = heights.reduce((a, b) => a + b, 0) + gap * Math.max(0, others.length - 1);
+  const k = Math.min(1, area.h / Math.max(1, total));
+  const tw = Math.max(1, Math.round(thumbW * k));
+  const th = heights.map((h) => Math.max(1, Math.round(h * k)));
+  const colH = th.reduce((a, b) => a + b, 0) + gap * Math.max(0, others.length - 1);
+  // 大的那块用剩下的宽度
+  const d = size[focus];
+  const s = Math.min(Math.max(1, area.w - tw - gap) / d.w, area.h / d.h);
+  const bigW = Math.max(1, Math.round(d.w * s));
+  const bigH = Math.max(1, Math.round(d.h * s));
+  const h = Math.max(bigH, colH);
+  const tiles: Rect[] = [];
+  tiles[focus] = { x: 0, y: Math.round((h - bigH) / 2), w: bigW, h: bigH };
+  let y = Math.round((h - colH) / 2);
+  others.forEach((i, j) => {
+    tiles[i] = { x: bigW + gap, y, w: tw, h: th[j] };
+    y += th[j] + gap;
+  });
+  return { tiles, w: bigW + gap + tw, h };
+}
+
+/**
  * 在 `rects`（屏幕坐标）里找点 (`x`, `y`) 落在哪一块上：在哪一块里面就是哪一块，落在缝里、外面时找最近的一块。
  * 返回第几块和在那一块里的归一化坐标（0..1）；没有一块时为 null
  */

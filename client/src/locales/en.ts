@@ -449,6 +449,8 @@ const en: Record<MsgKey, Msg> = {
   "session.display": "Display {n}",
   "session.primary": " (primary)",
   "session.allDisplays": "All displays",
+  "session.island": "Display to enlarge",
+  "session.sideBySide": "Side by side",
   "session.showAll": "Show all displays at once",
   "session.showAllHint": "One picture per display, arranged like the remote desktop; whichever one the mouse is over is the one you control",
   "session.showAllLimit": "Up to {n} displays at once (the remote computer's limit)",

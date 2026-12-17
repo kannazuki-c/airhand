@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hitTest, layoutTiles, placeDisplays } from "../src/lib/screens.ts";
+import { focusTiles, hitTest, layoutTiles, placeDisplays } from "../src/lib/screens.ts";
 
 const d = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -68,4 +68,23 @@ test("指针落在哪一路画面上：里面就是它，缝里、外面时找�
   // 外面：最近的那一块的边上
   assert.deepEqual(hitTest(rects, -20, 120), { index: 0, x: 0, y: 1 });
   assert.equal(hitTest([], 0, 0), null);
+});
+
+test("强调一个显示器：它放大在左边，其他的缩略图竖排在右边，都在区域里、不重叠", () => {
+  const ds = [{ width: 1920, height: 1080 }, { width: 2560, height: 1440 }, { width: 1080, height: 1920 }];
+  const area = { w: 2000, h: 1000 };
+  const { tiles, w, h } = focusTiles(ds, 1, area, 10);
+  assert.ok(w <= area.w && h <= area.h);
+  const big = tiles[1];
+  assert.equal(big.x, 0);
+  // 大的那块保持宽高比，比缩略图大得多
+  assert.ok(Math.abs(big.w / big.h - 2560 / 1440) < 0.01);
+  for (const i of [0, 2]) {
+    assert.equal(tiles[i].x, big.w + 10);
+    assert.ok(tiles[i].w * tiles[i].h < big.w * big.h / 4);
+    assert.ok(tiles[i].y >= 0 && tiles[i].y + tiles[i].h <= h);
+  }
+  // 缩略图按原来的顺序从上到下，中间留空
+  assert.equal(tiles[2].y, tiles[0].y + tiles[0].h + 10);
+  assert.ok(Math.abs(tiles[0].w / tiles[0].h - 1920 / 1080) < 0.02);
 });

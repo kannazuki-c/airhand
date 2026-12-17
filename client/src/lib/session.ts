@@ -72,7 +72,7 @@ import { CODEC_LABEL } from "./presets";
 import { store } from "./store";
 import { fitSize, viewMaxShort } from "./fit";
 import { renderPlan, type Area, type EnhanceLevel } from "./enhance";
-import { hitTest, layoutTiles, placeDisplays, type Rect } from "./screens";
+import { focusTiles, hitTest, layoutTiles, placeDisplays, type Rect } from "./screens";
 import { Popout } from "./popout";
 import { ViewScroll } from "./scroll-style";
 
@@ -188,6 +188,8 @@ export class RemoteSession implements GamepadTarget {
   maxStreams = 1;
   /** 同时看对方所有的显示器（用户开关，默认只看一个） */
   allDisplays = false;
+  /** 同时看好几个显示器时强调哪一个（显示器的名字，底部的岛台选的）：它放大、其他的缩小。null = 拼在一起 */
+  focusName: string | null = null;
   hostCodecs: Codec[] = ["h264"];
   /** 对方报告的平台（hello 之前为 null，这时按 hostOs 猜） */
   hostPlatform: Platform | null = null;
@@ -1227,7 +1229,11 @@ export class RemoteSession implements GamepadTarget {
       snap = size.exact || renderPlan(fw, fh, area, enhance).enhance;
       this.sendLayout(m, area, enhance);
     } else if (main.length > 1) {
-      const placed = layoutTiles(placeDisplays(main.map((i) => this.displays[this.shown[i]])), area, zoom);
+      const infos = main.map((i) => this.displays[this.shown[i]]);
+      const focus = this.focusName === null ? -1 : infos.findIndex((d) => d.name === this.focusName);
+      const placed = area && focus >= 0
+        ? focusTiles(infos, focus, area, Math.round(8 * dpr))
+        : layoutTiles(placeDisplays(infos), area, zoom);
       tiles = placed.tiles;
       box = placed;
     }
@@ -1863,6 +1869,21 @@ export class RemoteSession implements GamepadTarget {
     this.wantName = d.name;
     this.updateView(true);
     if (wasAll) this.rememberViewPrefs();
+    this.emit();
+  }
+
+  /** 底部岛台上能选的显示器（在主窗口里拼在一起的那几个，显示器的序号）；不到两个、固定倍率显示时没有岛台 */
+  get islandDisplays(): number[] {
+    if (this.extension || this.application || this.nativeScale || this.streamCount < 2) return [];
+    return this.mainStreams.map((i) => this.shown[i]);
+  }
+
+  /** 强调第 index 个显示器（null = 拼在一起）。只改这边怎么摆，对方照常发每一路 */
+  setFocusDisplay(index: number | null) {
+    const name = index === null ? null : this.displays[index]?.name ?? null;
+    if (name === this.focusName) return;
+    this.focusName = name;
+    this.layout();
     this.emit();
   }
 

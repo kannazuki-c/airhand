@@ -75,8 +75,30 @@ export function CanvasHost({ s, interactive }: { s: RemoteSession; interactive: 
     };
   }, [s, interactive]);
   const native = interactive && s.scaleMode === "native";
+  // 底部有岛台时给它留出位置，画面不被挡住
+  const island = interactive && s.islandDisplays.length > 1;
   // 自动滚动、边缘滚动时不显示滚动条（见 scroll-style.ts）
-  return <div ref={ref} className={`canvas-host ${native ? "native" : ""} ${native && !s.annotating && s.zoom === 1 && scrollStyle !== "bar" ? "auto-scroll" : ""}`} />;
+  return <div ref={ref} className={`canvas-host ${native ? "native" : ""} ${island ? "with-island" : ""} ${native && !s.annotating && s.zoom === 1 && scrollStyle !== "bar" ? "auto-scroll" : ""}`} />;
+}
+
+/** 同时看好几个显示器时画面下方的岛台：选强调哪一个（放大，其他的缩小），或者拼在一起。只改这边的布局 */
+function DisplayIsland({ s }: { s: RemoteSession }) {
+  const t = useT();
+  const list = s.islandDisplays;
+  if (list.length < 2) return null;
+  const focused = s.displays.find((d) => d.name === s.focusName && list.includes(d.index))?.index ?? null;
+  const item = (index: number | null, label: string) => (
+    <button key={index ?? "all"} type="button" className={focused === index ? "active" : ""} aria-pressed={focused === index}
+      onClick={() => { s.setFocusDisplay(index); s.focus(); }}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="display-island" role="group" aria-label={t("session.island")}>
+      {item(null, t("session.sideBySide"))}
+      {[...list].sort((a, b) => a - b).map((i) => item(i, t("session.display", { n: i + 1 })))}
+    </div>
+  );
 }
 
 type Combo = { label: MsgKey; keys: string[] };
@@ -847,6 +869,7 @@ export function SessionView({ s }: { s: RemoteSession }) {
             </>
           )
         )}
+        {live && <DisplayIsland s={s} />}
         {live && s.annotating && <AnnotationPanel s={s} screen={s.screen} />}
         {dropping && <div className="drop-hint">{t("session.dropFiles")}</div>}
 

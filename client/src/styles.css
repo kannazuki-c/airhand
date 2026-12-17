@@ -2387,6 +2387,35 @@ label.row-title {
   justify-content: center;
   overflow: hidden;
 }
+/* 底部的岛台（多屏时选强调哪个显示器）占的位置 */
+.canvas-host.with-island { bottom: 60px; }
+.display-island {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.display-island button {
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: .9rem;
+  color: var(--text-2);
+  background: transparent;
+  white-space: nowrap;
+}
+.display-island button:hover { color: var(--text); background: var(--hover); }
+.display-island button.active { color: var(--text); background: var(--seg-active); box-shadow: var(--shadow-sm); font-weight: 600; }
 .canvas-host.native {
   overflow: auto;
   align-items: safe center;
