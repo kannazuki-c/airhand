@@ -279,7 +279,7 @@ export class RemoteSession implements GamepadTarget {
   /** 按设备记住的偏好，只在对方报告 mac 平台时用于输入 */
   swapCtrlCommand = false;
   onInputSettingsChange: ((s: RemoteSession) => void) | null = null;
-  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay">) => void) | null = null;
+  onDisplaySettingsChange: ((patch: Pick<SavedDevice, "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays">) => void) | null = null;
   /** 系统快捷键只对本次连接生效（包括它的独立窗口），不影响其它电脑。 */
   shortcutMode: ShortcutMode = "fullscreen";
 
@@ -413,6 +413,9 @@ export class RemoteSession implements GamepadTarget {
         this.scaleMode = saved.viewStyle?.mode ?? "fit";
         this.zoom = saved.viewStyle?.mode === "native" ? saved.viewStyle.percent / 100 : 1;
         this.virtualDisplayChoice = saved.virtualDisplay ?? null;
+        // 上次在这台电脑上的音画同步、同时显示所有显示器
+        this.avSync = saved.avSync ?? false;
+        this.allDisplays = !this.extension && (saved.allDisplays ?? false);
       }
     }
     this.pairing = pairing ?? null;
@@ -1752,7 +1755,15 @@ export class RemoteSession implements GamepadTarget {
   setAvSync(v: boolean) {
     this.avSync = v;
     this.applySyncState();
+    this.rememberViewPrefs();
     this.emit();
+  }
+
+  /** 音画同步、同时显示所有显示器按设备记住（远程桌面和仅观看） */
+  private rememberViewPrefs() {
+    if (this.mode === "desktop" || this.viewOnly) {
+      this.onDisplaySettingsChange?.({ avSync: this.avSync, allDisplays: this.allDisplays });
+    }
   }
 
   /** 同步只在开关打开且正在播放声音时生效；不生效时排队的画面立即显示，声音也不再为画面额外等待 */
@@ -1842,9 +1853,11 @@ export class RemoteSession implements GamepadTarget {
     if (d && this.isPopped(index)) this.dockDisplay(index);
     if (!d || (!this.allDisplays && this.wantName === d.name && this.currentDisplay === index)) return;
     this.releaseAll();
+    const wasAll = this.allDisplays;
     this.allDisplays = false;
     this.wantName = d.name;
     this.updateView(true);
+    if (wasAll) this.rememberViewPrefs();
     this.emit();
   }
 
@@ -1859,6 +1872,7 @@ export class RemoteSession implements GamepadTarget {
     this.releaseAll();
     this.allDisplays = on;
     this.updateView(true);
+    this.rememberViewPrefs();
     this.emit();
   }
 

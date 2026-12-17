@@ -46,6 +46,8 @@ export function remember(
     // 只在用户更改时更新，连接和重连（包括终端、扩展屏）不覆盖。
     viewStyle: old?.viewStyle ?? null,
     virtualDisplay: old?.virtualDisplay ?? null,
+    avSync: old?.avSync ?? false,
+    allDisplays: old?.allDisplays ?? false,
     // 对方的公钥：连上时确认过的（第一次连上、或者用户信任了新的身份）代替旧的
     hostKey: seen.hostKey ?? old?.hostKey ?? null,
   };
@@ -56,7 +58,7 @@ export function remember(
 export function patchDevice(
   list: SavedDevice[],
   id: DeviceId,
-  patch: Partial<Pick<SavedDevice, "alias" | "quality" | "mouse" | "swapCtrlCommand" | "viewStyle" | "virtualDisplay">>,
+  patch: Partial<Pick<SavedDevice, "alias" | "quality" | "mouse" | "swapCtrlCommand" | "viewStyle" | "virtualDisplay" | "avSync" | "allDisplays">>,
 ) {
   if (!list.some((d) => sameDevice(d, id))) return list;
   return list.map((d) => (sameDevice(d, id) ? { ...d, ...patch } : d));

@@ -17,6 +17,7 @@
 //!
 //! `mouse` 是上次用的鼠标模式（控制台的"桌面" / "游戏"，没有就是"自动"）。
 //! `swap_ctrl_command = true`：操作这台 Mac 时互换 Ctrl 和 Command；默认关闭。
+//! `av_sync = true`：音画同步；`all_displays = true`：同时显示对方所有的显示器。都是默认关闭，关着时不写。
 //!
 //! `host_key` 是那台电脑的端到端加密公钥（第一次连上时记下，见 `airhand_link::controller` 的"端到端加密"）：
 //! 之后只认它，对不上就警告。是公钥，不用加密。
@@ -79,6 +80,12 @@ pub struct Device {
     pub mouse: Option<String>,
     #[serde(default)]
     pub swap_ctrl_command: bool,
+    /// 音画同步（会话里的声音菜单）
+    #[serde(default)]
+    pub av_sync: bool,
+    /// 同时显示对方所有的显示器（显示器菜单）
+    #[serde(default)]
+    pub all_displays: bool,
     #[serde(default)]
     pub view_style: Option<ViewStyle>,
     /// 普通桌面的虚拟屏请求。Windows 读回的实际值、扩展屏的握手尺寸都不保存在这里。
@@ -222,6 +229,8 @@ fn from_table(t: &Table) -> Option<Device> {
             .and_then(mouse_mode)
             .map(Into::into),
         swap_ctrl_command: t.get("swap_ctrl_command").and_then(Item::as_bool) == Some(true),
+        av_sync: t.get("av_sync").and_then(Item::as_bool) == Some(true),
+        all_displays: t.get("all_displays").and_then(Item::as_bool) == Some(true),
         view_style: t.get("view_style").and_then(view_style_from),
         virtual_display: t.get("virtual_display").and_then(virtual_display_from),
         host_key: t.get("host_key").and_then(Item::as_str).and_then(host_key),
@@ -350,6 +359,12 @@ pub fn to_table(d: &Device) -> Option<Table> {
     if d.swap_ctrl_command {
         t["swap_ctrl_command"] = toml_edit::value(true);
     }
+    if d.av_sync {
+        t["av_sync"] = toml_edit::value(true);
+    }
+    if d.all_displays {
+        t["all_displays"] = toml_edit::value(true);
+    }
     if let Some(style) = d.view_style.filter(ViewStyle::valid) {
         let mut it = InlineTable::new();
         match style {
@@ -468,6 +483,8 @@ mod tests {
             }),
             mouse: Some("game".into()),
             swap_ctrl_command: true,
+            av_sync: true,
+            all_displays: true,
             view_style: Some(ViewStyle::Native { percent: 150 }),
             virtual_display: Some(VirtualDisplaySettings {
                 width: 2560,
@@ -520,6 +537,8 @@ mod tests {
             quality: None,
             mouse: None,
             swap_ctrl_command: false,
+            av_sync: false,
+            all_displays: false,
             view_style: None,
             virtual_display: None,
             last_used: 0,
@@ -528,6 +547,10 @@ mod tests {
         };
         let bare_table = to_table(&bare).unwrap();
         assert!(!bare_table.contains_key("swap_ctrl_command"));
+        assert!(!bare_table.contains_key("av_sync"));
+        assert!(!bare_table.contains_key("all_displays"));
+        assert!(t.to_string().contains("av_sync = true"));
+        assert!(t.to_string().contains("all_displays = true"));
         assert_eq!(from_table(&bare_table), Some(bare));
         assert!(t.to_string().contains("mouse = \"game\""));
         // 自动（默认）和不认识的鼠标模式不写进文件，读回来是自动

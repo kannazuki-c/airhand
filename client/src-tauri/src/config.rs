@@ -2510,6 +2510,8 @@ mod tests {
             quality: None,
             mouse: None,
             swap_ctrl_command: false,
+            av_sync: false,
+            all_displays: false,
             view_style: Some(crate::devices::ViewStyle::Native { percent: 75 }),
             virtual_display: Some(airhand_proto::session::VirtualDisplaySettings {
                 scale: 125,
