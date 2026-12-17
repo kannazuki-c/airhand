@@ -2442,6 +2442,8 @@ label.row-title {
   position: absolute;
   image-rendering: auto;
 }
+/* 强调一个显示器时，其他的缩略图只看不操作 */
+.remote-canvas.passive { cursor: default; }
 .annotation-surface {
   position: absolute;
   inset: 0;

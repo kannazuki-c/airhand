@@ -190,6 +190,8 @@ export class RemoteSession implements GamepadTarget {
   allDisplays = false;
   /** 同时看好几个显示器时强调哪一个（显示器的名字，底部的岛台选的）：它放大、其他的缩小。null = 拼在一起 */
   focusName: string | null = null;
+  /** 正在强调的是第几路（主窗口里）；没在强调时为 -1。其他几路只看不操作 */
+  private focusStream = -1;
   hostCodecs: Codec[] = ["h264"];
   /** 对方报告的平台（hello 之前为 null，这时按 hostOs 猜） */
   hostPlatform: Platform | null = null;
@@ -454,6 +456,13 @@ export class RemoteSession implements GamepadTarget {
       },
     });
     this.input = this.newInput(this.screen, (x, y) => this.locate(x, y));
+    // 强调一个显示器时，其他的缩略图只看不操作
+    this.input.passive = (x, y) => {
+      if (this.focusStream < 0) return false;
+      const main = this.mainStreams;
+      const hit = hitTest(main.map((i) => this.canvases[i].getBoundingClientRect()), x, y);
+      return !!hit && main[hit.index] !== this.focusStream;
+    };
     this.swapCtrlCommand = saved?.swapCtrlCommand ?? false;
     // 这台电脑上次用的鼠标模式（不算换：不用告诉谁）。之后用户换了（菜单、快捷键）：告诉对方画不画光标、记下来
     this.input.setMode(mode === "desktop" ? saved?.mouse ?? "auto" : "desktop", false);
@@ -1235,12 +1244,14 @@ export class RemoteSession implements GamepadTarget {
     } else if (main.length > 1) {
       const infos = main.map((i) => this.displays[this.shown[i]]);
       const focus = this.focusName === null ? -1 : infos.findIndex((d) => d.name === this.focusName);
+      this.focusStream = area && focus >= 0 ? main[focus] : -1;
       const placed = area && focus >= 0
         ? focusTiles(infos, focus, area, Math.round(8 * dpr))
         : layoutTiles(placeDisplays(infos), area, zoom);
       tiles = placed.tiles;
       box = placed;
     }
+    if (main.length < 2) this.focusStream = -1;
     const ss = this.screen.style;
     ss.width = `${box.w / dpr}px`;
     ss.height = `${box.h / dpr}px`;
@@ -1255,6 +1266,8 @@ export class RemoteSession implements GamepadTarget {
         return;
       }
       st.display = "";
+      // 没强调的缩略图只看不操作：普通指针
+      c.classList?.toggle("passive", this.focusStream >= 0 && i !== this.focusStream);
       let size = { w: tile.w, h: tile.h };
       if (main.length > 1) {
         // 这一路的画面还没到：先按它的显示器的宽高比

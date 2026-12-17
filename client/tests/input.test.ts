@@ -59,6 +59,30 @@ for (const [gesture, button, remote] of [["单指", 0, "left"], ["双指", 2, "r
   });
 }
 
+test("只看不操作的区域（没强调的缩略图）：移动、按下、滚轮都不发；在别处按下拖过来松开只发松开", async () => {
+  const { canvas, fire } = fakeCanvas();
+  const sent: string[] = [];
+  const input = new RemoteInput(canvas, () => true, events => {
+    for (const e of events) sent.push(e.type === "mouseButton" ? `${e.button}${e.down ? "+" : "-"}` : e.type);
+  });
+  input.interactive = true;
+  input.passive = (x) => x >= 50;
+  const thumb = { pointerType: "mouse", pointerId: 1, clientX: 80, clientY: 10 };
+  const big = { ...thumb, clientX: 10 };
+  fire("pointermove", { ...thumb, buttons: 0 });
+  fire("pointerdown", { ...thumb, button: 0, buttons: 1 });
+  fire("pointerup", { ...thumb, button: 0, buttons: 0 });
+  fire("wheel", { ...thumb, deltaX: 0, deltaY: 100, deltaMode: 0 });
+  await Promise.resolve();
+  assert.deepEqual(sent, []);
+  fire("pointerdown", { ...big, button: 0, buttons: 1 });
+  fire("pointermove", { ...thumb, buttons: 1 });
+  fire("pointerup", { ...thumb, button: 0, buttons: 0 });
+  await Promise.resolve();
+  assert.deepEqual(sent, ["mouseMove", "left+", "left-"]);
+  input.dispose();
+});
+
 test("按住左键再点击右键：右键的按下和松开都通过 pointermove 上报，不松开左键", async () => {
   const { input, fire, at, sent } = recordMouseButtons();
   fire("pointerdown", { ...at, button: 0, buttons: 1 });

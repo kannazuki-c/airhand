@@ -185,6 +185,8 @@ export class RemoteInput {
   onReleaseAll: (() => void) | null = null;
   /** Ctrl+Alt+Shift+V：切换仅观看 / 恢复控制。不设置时这几个键照常发给对方 */
   onViewOnlyShortcut: (() => void) | null = null;
+  /** 指针在这里时鼠标只看不操作（多屏时没强调的缩略图）：不发移动、按下和滚轮，按着的键在这里松开照样发 */
+  passive: ((clientX: number, clientY: number) => boolean) | null = null;
 
   /** `locate`：指针在第几路画面上（多屏）；不给就是整个元素都是第 0 路画面 */
   constructor(canvas: HTMLElement, connected: () => boolean, send: (events: InputEvent[]) => void, locate?: Locate) {
@@ -513,6 +515,19 @@ export class RemoteInput {
   private pointer(e: PointerEvent, urgent: boolean, move = false, edge?: "down" | "up") {
     // 游戏模式没锁定：什么也不发（不发绝对坐标，对方的光标留在原处）；点画面重新锁定的那一下也不发
     if (this.gamePaused || this.swallowing) return;
+    if (!this.relative && this.passive?.(e.clientX, e.clientY)) {
+      if (e.pointerType === "mouse") this.cursor.leave();
+      if (edge === "down") return;
+      // 在别处按下、拖到这里松开：只发松开，不移过来
+      if (this.buttons) {
+        const buttons = this.buttonEvents(this.buttonsAfter(e, move, edge));
+        if (buttons.length) {
+          this.enqueue(buttons, true);
+          this.settleRemoteCursor();
+        }
+      }
+      return;
+    }
     if (this.waitForPress) {
       if (edge !== "down" && (edge === "up" || e.buttons)) return;
       this.waitForPress = false;
@@ -602,6 +617,7 @@ export class RemoteInput {
       if (!this._interactive) return;
       e.preventDefault();
       if (this.gamePaused) return;
+      if (!this.relative && this.passive?.(e.clientX, e.clientY)) return;
       const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 360 : 1.2;
       this.wheel.x += e.deltaX * unit; this.wheel.y -= e.deltaY * unit;
       const dx = Math.trunc(this.wheel.x), dy = Math.trunc(this.wheel.y);
