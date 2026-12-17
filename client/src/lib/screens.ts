@@ -59,40 +59,58 @@ export function layoutTiles(placed: Rect[], area: { w: number; h: number } | nul
 }
 
 /**
- * 强调一个显示器（多屏时底部的岛台选的）：它放大在左边，其他的缩成缩略图竖着排在右边，都在 `area`（设备像素）里。
+ * 强调一个显示器（多屏时底部的岛台选的）：它放大，其他的缩成缩略图，按它们在对方桌面上在它的哪一边，
+ * 竖着排在左边或右边的一列里（中心在它左边的放左边，其余放右边），都在 `area`（设备像素）里。
  * 只改这边怎么摆，向对方要的分辨率仍按拼在一起算（见 session.ts 的 wantedView）。`gap`：块之间的空隙（设备像素）。
  * 返回每一块（和 `ds` 一一对应，相对整体的左上角）和整体的大小
  */
 export function focusTiles(
-  ds: Pick<DisplayInfo, "width" | "height">[],
+  ds: Pick<DisplayInfo, "x" | "y" | "width" | "height">[],
   focus: number,
   area: { w: number; h: number },
   gap: number,
 ): { tiles: Rect[]; w: number; h: number } {
   const size = ds.map((d) => ({ w: Math.max(1, d.width), h: Math.max(1, d.height) }));
+  const placed = placeDisplays(ds);
+  const cx = (i: number) => placed[i].x + placed[i].w / 2;
   const others = size.map((_, i) => i).filter((i) => i !== focus);
-  const thumbW = Math.max(1, Math.round(area.w * 0.2));
-  // 缩略图按宽度排，太高了一起缩小
-  const heights = others.map((i) => (thumbW * size[i].h) / size[i].w);
-  const total = heights.reduce((a, b) => a + b, 0) + gap * Math.max(0, others.length - 1);
-  const k = Math.min(1, area.h / Math.max(1, total));
-  const tw = Math.max(1, Math.round(thumbW * k));
-  const th = heights.map((h) => Math.max(1, Math.round(h * k)));
-  const colH = th.reduce((a, b) => a + b, 0) + gap * Math.max(0, others.length - 1);
+  // 每一列从上到下按对方桌面上的位置排
+  const byY = (a: number, b: number) => placed[a].y - placed[b].y || placed[a].x - placed[b].x;
+  const left = others.filter((i) => cx(i) < cx(focus)).sort(byY);
+  const right = others.filter((i) => cx(i) >= cx(focus)).sort(byY);
+  const columns = [left, right].filter((c) => c.length > 0);
+  const thumbW = Math.max(1, Math.round(area.w * (columns.length > 1 ? 0.16 : 0.2)));
+  // 一列的缩略图按宽度排，太高了这一列一起缩小
+  const column = (list: number[]) => {
+    const hs = list.map((i) => (thumbW * size[i].h) / size[i].w);
+    const total = hs.reduce((a, b) => a + b, 0) + gap * Math.max(0, list.length - 1);
+    const k = Math.min(1, area.h / Math.max(1, total));
+    const w = Math.max(1, Math.round(thumbW * k));
+    const h = hs.map((v) => Math.max(1, Math.round(v * k)));
+    return { list, w, h, total: h.reduce((a, b) => a + b, 0) + gap * Math.max(0, list.length - 1) };
+  };
+  const L = left.length ? column(left) : null;
+  const R = right.length ? column(right) : null;
+  const side = (c: typeof L) => (c ? c.w + gap : 0);
   // 大的那块用剩下的宽度
   const d = size[focus];
-  const s = Math.min(Math.max(1, area.w - tw - gap) / d.w, area.h / d.h);
+  const s = Math.min(Math.max(1, area.w - side(L) - side(R)) / d.w, area.h / d.h);
   const bigW = Math.max(1, Math.round(d.w * s));
   const bigH = Math.max(1, Math.round(d.h * s));
-  const h = Math.max(bigH, colH);
+  const h = Math.max(bigH, L?.total ?? 0, R?.total ?? 0);
   const tiles: Rect[] = [];
-  tiles[focus] = { x: 0, y: Math.round((h - bigH) / 2), w: bigW, h: bigH };
-  let y = Math.round((h - colH) / 2);
-  others.forEach((i, j) => {
-    tiles[i] = { x: bigW + gap, y, w: tw, h: th[j] };
-    y += th[j] + gap;
-  });
-  return { tiles, w: bigW + gap + tw, h };
+  const bigX = side(L);
+  tiles[focus] = { x: bigX, y: Math.round((h - bigH) / 2), w: bigW, h: bigH };
+  const place = (c: NonNullable<typeof L>, x: number) => {
+    let y = Math.round((h - c.total) / 2);
+    c.list.forEach((i, j) => {
+      tiles[i] = { x, y, w: c.w, h: c.h[j] };
+      y += c.h[j] + gap;
+    });
+  };
+  if (L) place(L, 0);
+  if (R) place(R, bigX + bigW + gap);
+  return { tiles, w: bigX + bigW + side(R), h };
 }
 
 /**

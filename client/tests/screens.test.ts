@@ -70,21 +70,33 @@ test("指针落在哪一路画面上：里面就是它，缝里、外面时找�
   assert.equal(hitTest([], 0, 0), null);
 });
 
-test("强调一个显示器：它放大在左边，其他的缩略图竖排在右边，都在区域里、不重叠", () => {
-  const ds = [{ width: 1920, height: 1080 }, { width: 2560, height: 1440 }, { width: 1080, height: 1920 }];
+test("强调一个显示器：它放大，其他的缩略图按在对方桌面上的哪一边放在左边或右边，都在区域里、不重叠", () => {
+  // 三块从左到右：强调中间那块，左边一列一块、右边一列一块
+  const ds = [d(0, 0, 1920, 1080), d(1920, 0, 2560, 1440), d(4480, 0, 1080, 1920)];
   const area = { w: 2000, h: 1000 };
   const { tiles, w, h } = focusTiles(ds, 1, area, 10);
   assert.ok(w <= area.w && h <= area.h);
   const big = tiles[1];
-  assert.equal(big.x, 0);
-  // 大的那块保持宽高比，比缩略图大得多
   assert.ok(Math.abs(big.w / big.h - 2560 / 1440) < 0.01);
+  assert.equal(tiles[0].x, 0);
+  assert.equal(big.x, tiles[0].w + 10);
+  assert.equal(tiles[2].x, big.x + big.w + 10);
   for (const i of [0, 2]) {
-    assert.equal(tiles[i].x, big.w + 10);
     assert.ok(tiles[i].w * tiles[i].h < big.w * big.h / 4);
     assert.ok(tiles[i].y >= 0 && tiles[i].y + tiles[i].h <= h);
   }
-  // 缩略图按原来的顺序从上到下，中间留空
-  assert.equal(tiles[2].y, tiles[0].y + tiles[0].h + 10);
   assert.ok(Math.abs(tiles[0].w / tiles[0].h - 1920 / 1080) < 0.02);
+});
+
+test("两块时强调右边那块：它在右边放大，左边那块缩小放在左边；强调左边那块时反过来", () => {
+  const ds = [d(0, 0, 2560, 1440), d(2560, 180, 1920, 1080)];
+  const area = { w: 2000, h: 1000 };
+  const right = focusTiles(ds, 1, area, 10).tiles;
+  assert.equal(right[0].x, 0);
+  assert.equal(right[1].x, right[0].w + 10);
+  assert.ok(right[1].w > right[0].w * 3);
+  const left = focusTiles(ds, 0, area, 10).tiles;
+  assert.equal(left[0].x, 0);
+  assert.equal(left[1].x, left[0].w + 10);
+  assert.ok(left[0].w > left[1].w * 3);
 });
