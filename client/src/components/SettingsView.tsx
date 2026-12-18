@@ -7,8 +7,9 @@
 // * 更新（桌面版，有更新源的构建才有）；
 // * 关于：版本、配置文件、快捷键、卸载（macOS）、退出 Airhand。
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { api, toProblem, type HostState, type PrivacyChange, type Problem, type Relay, type ServerConfig, type UpdateChannel, type UpdateStatus } from "../lib/api";
+import { api, toProblem, type HostAudioDevices, type HostCallPrefs, type HostState, type PrivacyChange, type Problem, type Relay, type ServerConfig, type UpdateChannel, type UpdateStatus } from "../lib/api";
 import { hostAction } from "../lib/actions";
+import { setAudioPrefs, useAudioPrefs, useControllerDevices } from "../lib/audio-prefs";
 import { setLang, t, useLang, useT, type Lang, type MsgKey } from "../lib/i18n";
 import { problemText, updateProblemText } from "../lib/messages";
 import { OS } from "../lib/platform";
@@ -241,6 +242,7 @@ function GeneralPage() {
           <LangSwitch />
         </Row>
       </Group>
+      <ControllerAudioGroup />
       <Group>
         <Row title={t("settings.name")} desc={t(web ? "settings.nameHintWeb" : "settings.nameHint")}>
           <span className="row-value" title={app?.hostname}>
@@ -467,6 +469,9 @@ function HostPage({ host }: { host: HostState }) {
               waitForHost
               onChange={(on) => hostAction({ cmd: "setVoiceCall", on })}
             />
+          )}
+          {host.voiceCall != null && host.callPrefs != null && (
+            <HostCallPrefsRows prefs={host.callPrefs} />
           )}
           {host.waylandMode && (
             <Row title={t("wayland.title")} desc={<span id={waylandHint}>{t("wayland.hint")}</span>} stack>
@@ -730,6 +735,227 @@ function PrivacyRows({ value, vdd, usbEnabled }: {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+/** 控制端音频设置：远程总音量、通话对方人声音量、控制端录制与播放设备（桌面端存 config.toml） */
+function ControllerAudioGroup() {
+  const t = useT();
+  const prefs = useAudioPrefs();
+  const { devices, refresh, unlockLabels } = useControllerDevices(true);
+  const micId = useId();
+  const spkId = useId();
+  const micMissing = prefs.micDevice !== null && !devices.inputs.some((d) => d.id === prefs.micDevice);
+  const spkMissing = prefs.speakerDevice !== null && !devices.outputs.some((d) => d.id === prefs.speakerDevice);
+
+  return (
+    <Group title={t("audioPrefs.group")}>
+      <Row title={t("audioPrefs.volume")} desc={t("audioPrefs.volumeHint")}>
+        <div className="setting-slider">
+          <input
+            type="range"
+            min={0}
+            max={200}
+            step={5}
+            value={prefs.volume}
+            aria-label={t("audioPrefs.volume")}
+            onChange={(e) => setAudioPrefs({ volume: Number(e.target.value) })}
+          />
+          <span className="setting-slider-val">{prefs.volume}%</span>
+        </div>
+      </Row>
+      <Row title={t("audioPrefs.callVoice")} desc={t("audioPrefs.callVoiceHint")}>
+        <div className="setting-slider">
+          <input
+            type="range"
+            min={0}
+            max={200}
+            step={5}
+            value={prefs.callVoiceVolume}
+            aria-label={t("audioPrefs.callVoice")}
+            onChange={(e) => setAudioPrefs({ callVoiceVolume: Number(e.target.value) })}
+          />
+          <span className="setting-slider-val">{prefs.callVoiceVolume}%</span>
+        </div>
+      </Row>
+      <div className="row stack">
+        <div className="row-text">
+          <label className="row-title" htmlFor={micId}>{t("audioPrefs.mic")}</label>
+          <div className="row-desc">{t("audioPrefs.micHint")}</div>
+        </div>
+        <div className="row-control">
+          <select
+            className="display-gpu"
+            id={micId}
+            value={prefs.micDevice ?? ""}
+            onChange={(e) => setAudioPrefs({ micDevice: e.target.value || null })}
+          >
+            <option value="">{t("call.defaultDevice")}</option>
+            {micMissing && <option value={prefs.micDevice!}>{t("call.deviceMissing")}</option>}
+            {devices.inputs.map((d) => (
+              <option key={d.id} value={d.id}>{d.label}</option>
+            ))}
+          </select>
+          {devices.labelsHidden && (
+            <button type="button" className="ghost-btn small" onClick={() => void unlockLabels()}>
+              {t("call.unlockLabels")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="ghost-btn small"
+            aria-label={t("call.deviceRefresh")}
+            title={t("call.deviceRefresh")}
+            onClick={refresh}
+          >
+            <IconRefresh size={15} />
+          </button>
+        </div>
+      </div>
+      <div className="row stack">
+        <div className="row-text">
+          <label className="row-title" htmlFor={spkId}>{t("audioPrefs.speaker")}</label>
+          <div className="row-desc">{t(devices.canSelectOutput ? "audioPrefs.speakerHint" : "call.outputSystemOnly")}</div>
+        </div>
+        {devices.canSelectOutput && (
+          <div className="row-control">
+            <select
+              className="display-gpu"
+              id={spkId}
+              value={prefs.speakerDevice ?? ""}
+              onChange={(e) => setAudioPrefs({ speakerDevice: e.target.value || null })}
+            >
+              <option value="">{t("call.defaultDevice")}</option>
+              {spkMissing && <option value={prefs.speakerDevice!}>{t("call.deviceMissing")}</option>}
+              {devices.outputs.map((d) => (
+                <option key={d.id} value={d.id}>{d.label}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="ghost-btn small"
+              aria-label={t("call.deviceRefresh")}
+              title={t("call.deviceRefresh")}
+              onClick={refresh}
+            >
+              <IconRefresh size={15} />
+            </button>
+          </div>
+        )}
+      </div>
+    </Group>
+  );
+}
+
+/** 被控端语音通话设置：通话对方音量、被控端录制与播放设备（Windows WASAPI，持久化进 config.toml） */
+function HostCallPrefsRows({ prefs }: { prefs: HostCallPrefs }) {
+  const t = useT();
+  const micId = useId();
+  const spkId = useId();
+  const [devices, setDevices] = useState<HostAudioDevices>({ inputs: [], outputs: [] });
+  const [localVol, setLocalVol] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const refresh = () => {
+    void api.host?.audioDevices().then(setDevices, () => setDevices({ inputs: [], outputs: [] }));
+  };
+  useEffect(refresh, []);
+  useEffect(() => {
+    setLocalVol(null);
+  }, [prefs.speakerVolume]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const volume = localVol ?? prefs.speakerVolume;
+  const commit = (patch: Partial<HostCallPrefs>) => {
+    hostAction({ cmd: "setCallPrefs", prefs: { ...prefs, ...patch } });
+  };
+  const onVolume = (v: number) => {
+    setLocalVol(v);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => commit({ speakerVolume: v }), 80);
+  };
+  const micMissing = prefs.micDevice !== null && !devices.inputs.some((d) => d.id === prefs.micDevice);
+  const spkMissing = prefs.speakerDevice !== null && !devices.outputs.some((d) => d.id === prefs.speakerDevice);
+
+  return (
+    <>
+      <Row title={t("voiceCall.volume")} desc={t("voiceCall.volumeHint")}>
+        <div className="setting-slider">
+          <input
+            type="range"
+            min={0}
+            max={200}
+            step={5}
+            value={volume}
+            aria-label={t("voiceCall.volume")}
+            onChange={(e) => onVolume(Number(e.target.value))}
+          />
+          <span className="setting-slider-val">{volume}%</span>
+        </div>
+      </Row>
+      <div className="row stack">
+        <div className="row-text">
+          <label className="row-title" htmlFor={micId}>{t("voiceCall.mic")}</label>
+          <div className="row-desc">{t("voiceCall.micHint")}</div>
+        </div>
+        <div className="row-control">
+          <select
+            className="display-gpu"
+            id={micId}
+            value={prefs.micDevice ?? ""}
+            onFocus={refresh}
+            onMouseDown={refresh}
+            onChange={(e) => commit({ micDevice: e.target.value || null })}
+          >
+            <option value="">{t("call.defaultDevice")}</option>
+            {micMissing && <option value={prefs.micDevice!}>{t("call.deviceMissing")}</option>}
+            {devices.inputs.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="ghost-btn small"
+            aria-label={t("call.deviceRefresh")}
+            title={t("call.deviceRefresh")}
+            onClick={refresh}
+          >
+            <IconRefresh size={15} />
+          </button>
+        </div>
+      </div>
+      <div className="row stack">
+        <div className="row-text">
+          <label className="row-title" htmlFor={spkId}>{t("voiceCall.speaker")}</label>
+          <div className="row-desc">{t("voiceCall.speakerHint")}</div>
+        </div>
+        <div className="row-control">
+          <select
+            className="display-gpu"
+            id={spkId}
+            value={prefs.speakerDevice ?? ""}
+            onFocus={refresh}
+            onMouseDown={refresh}
+            onChange={(e) => commit({ speakerDevice: e.target.value || null })}
+          >
+            <option value="">{t("call.defaultDevice")}</option>
+            {spkMissing && <option value={prefs.speakerDevice!}>{t("call.deviceMissing")}</option>}
+            {devices.outputs.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="ghost-btn small"
+            aria-label={t("call.deviceRefresh")}
+            title={t("call.deviceRefresh")}
+            onClick={refresh}
+          >
+            <IconRefresh size={15} />
+          </button>
+        </div>
+      </div>
     </>
   );
 }

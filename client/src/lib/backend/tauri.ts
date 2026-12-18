@@ -8,6 +8,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, Window as TauriWindow } from "@tauri-apps/api/window";
 import type {
   Backend,
+  ControllerAudioPrefs,
+  HostAudioDevices,
   HostState,
   LocalHost,
   PopoutFrames,
@@ -92,6 +94,13 @@ const host: LocalHost = {
   readTerminal: (number, offset) => invoke<TerminalChunk | null>("read_terminal", { number, offset }),
   virtualDisplayGpus: () => invoke<string[]>("virtual_display_gpus"),
   audioApps: () => invoke<string[]>("audio_apps"),
+  audioDevices: () => invoke<HostAudioDevices>("host_audio_devices"),
+  callWindow: {
+    setPin: (pinned) => invoke<void>("host_call_set_pin", { pinned }),
+    minimize: () => invoke<void>("host_call_minimize"),
+    resize: (height) => invoke<void>("host_call_resize", { height }),
+    show: () => invoke<void>("host_call_show"),
+  },
   onChanged: (cb) => unlistenLater(listen<HostState>("host-changed", (e) => cb(e.payload))),
   run: (action) => invoke<void>("app_action", { action }),
 };
@@ -145,6 +154,20 @@ class DesktopConsole extends ConsoleLink implements Backend {
       this.lookTimer = setTimeout(() => {
         const save = this.lookSave.then(() => invoke<void>("set_look", { accent, backdrop }));
         this.lookSave = save.catch(() => {});
+        save.then(resolve, reject);
+      }, 300);
+    });
+  }
+
+  // 拖动音量滑条或切换设备时会连续触发：300ms 防抖并按顺序串行写入 config.toml
+  private audioPrefsSave = Promise.resolve();
+  private audioPrefsTimer: ReturnType<typeof setTimeout> | undefined;
+  saveAudioPrefs(prefs: ControllerAudioPrefs) {
+    clearTimeout(this.audioPrefsTimer);
+    return new Promise<void>((resolve, reject) => {
+      this.audioPrefsTimer = setTimeout(() => {
+        const save = this.audioPrefsSave.then(() => invoke<void>("save_audio_prefs", { prefs }));
+        this.audioPrefsSave = save.catch(() => {});
         save.then(resolve, reject);
       }, 300);
     });

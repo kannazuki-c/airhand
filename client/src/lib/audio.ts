@@ -1,6 +1,6 @@
-// 远程声音的输出：Worker 解码 Opus（audio-decoder.ts）→ AudioWorklet 抖动缓冲（audio-worklet.ts）→ 扬声器。
+// 远程声音的输出：Worker 解码 Opus（audio-decoder.ts）→ AudioWorklet 抖动缓冲（audio-worklet.ts）→ GainNode（音量 0–200%）→ 扬声器。
 //
-// * 所有会话共用一个 AudioContext，每个正在播放的会话一个 AudioWorkletNode；
+// * 所有会话共用一个 AudioContext，每个正在播放的会话一个 AudioWorkletNode + GainNode；
 // * 解码后的 PCM 由 Worker 经 MessageChannel 直接交给音频线程，主线程不经手；
 // * 音频线程定期报告"正在播放的是被控端哪一刻的声音"，这里换算成本地时间后交给音画同步（在 Worker 里）。
 import type { ControlMessage, WorkletMessage } from "./audio-worklet";
@@ -8,11 +8,28 @@ import workletUrl from "./audio-worklet?worker&url";
 import { AUDIO_CHANNELS, AUDIO_RATE } from "./media";
 import type { JitterStats } from "./jitter";
 
-let shared: { ctx: AudioContext; ready: Promise<void> } | null = null;
+type AudioContextWithSink = AudioContext & {
+  setSinkId?: (sinkId: string) => Promise<void>;
+};
+
+let shared: { ctx: AudioContextWithSink; ready: Promise<void>; sinkId: string } | null = null;
+let desiredSinkId = "";
+
+function applySink(state: { ctx: AudioContextWithSink; sinkId: string }, sinkId: string) {
+  if (typeof state.ctx.setSinkId !== "function" || state.sinkId === sinkId) return;
+  state.sinkId = sinkId;
+  void state.ctx.setSinkId(sinkId).catch((e) => {
+    console.warn("can't switch audio output device, falling back to default", e);
+    if (sinkId !== "" && state.sinkId === sinkId) {
+      state.sinkId = "";
+      void state.ctx.setSinkId?.("").catch(() => {});
+    }
+  });
+}
 
 function audioContext() {
   if (shared) return shared;
-  let ctx: AudioContext;
+  let ctx: AudioContextWithSink;
   try {
     ctx = new AudioContext({ latencyHint: "interactive", sampleRate: AUDIO_RATE });
   } catch {
@@ -26,7 +43,8 @@ function audioContext() {
   window.addEventListener("pointerdown", resume, { capture: true });
   window.addEventListener("keydown", resume, { capture: true });
   resume();
-  shared = { ctx, ready };
+  shared = { ctx, ready, sinkId: "" };
+  if (desiredSinkId) applySink(shared, desiredSinkId);
   return shared;
 }
 
@@ -40,12 +58,29 @@ export class AudioOutput {
   private enabled = false;
   private gen = 0;
   private node: AudioWorkletNode | null = null;
+  private gain: GainNode | null = null;
   private ctx: AudioContext | null = null;
+  private volumePct = 100;
   /** 把解码那边（Worker）接到音频线程的端口上；null = 停止播放 */
   private readonly attach: (port: MessagePort | null) => void;
 
   constructor(attach: (port: MessagePort | null) => void) {
     this.attach = attach;
+  }
+
+  /** 设置输出音量（0–200%，实时平滑生效） */
+  setVolume(pct: number) {
+    const clamped = Math.max(0, Math.min(200, Math.round(pct)));
+    this.volumePct = clamped;
+    if (this.gain && this.ctx) {
+      this.gain.gain.setTargetAtTime(clamped / 100, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  /** 切换输出设备（"" 表示系统默认；不支持 setSinkId 的浏览器静默忽略） */
+  setSinkId(sinkId: string) {
+    desiredSinkId = sinkId;
+    if (shared) applySink(shared, sinkId);
   }
 
   enable() {
@@ -70,11 +105,15 @@ export class AudioOutput {
       outputChannelCount: [AUDIO_CHANNELS],
       processorOptions: { inputRate: AUDIO_RATE },
     });
+    const gain = ctx.createGain();
+    gain.gain.value = this.volumePct / 100;
     node.port.onmessage = (e: MessageEvent<WorkletMessage>) => {
       if (gen === this.gen) this.onWorklet(e.data);
     };
-    node.connect(ctx.destination);
+    node.connect(gain);
+    gain.connect(ctx.destination);
     this.node = node;
+    this.gain = gain;
     this.ctx = ctx;
     const pipe = new MessageChannel();
     this.post({ type: "port", port: pipe.port2 }, [pipe.port2]);
@@ -90,6 +129,10 @@ export class AudioOutput {
       this.post({ type: "close" });
       this.node.disconnect();
       this.node = null;
+    }
+    if (this.gain) {
+      this.gain.disconnect();
+      this.gain = null;
     }
     this.stats = null;
   }

@@ -58,6 +58,8 @@ import {
 import { download as downloadFiles, LocalFiles } from "./files";
 import * as media from "./media";
 import { AudioOutput } from "./audio";
+import { getAudioPrefs, subscribeAudioPrefs } from "./audio-prefs";
+import { playCallChime } from "./call-chime";
 import { MicCapture, type MicError } from "./mic";
 import { CameraCapture, type CameraError } from "./camera";
 import { ConnectionAttempt } from "./connection-attempt";
@@ -253,6 +255,10 @@ export class RemoteSession implements GamepadTarget {
   callSince: number | null = null;
   /** 通话前麦克风开着没有：挂断后恢复成那样 */
   private micBeforeCall = false;
+  private unAudioPrefs: (() => void) | null = null;
+  private lastMicDevice: string | null = null;
+  private lastVoiceGain = 100;
+  private voiceGainTimer: ReturnType<typeof setTimeout> | undefined;
   /** 只属于本次连接；不写进设备偏好，不随重连恢复。 */
   cameraState: CameraState | null = null;
   cameraEnabled = false;
@@ -361,8 +367,10 @@ export class RemoteSession implements GamepadTarget {
   private foreground = false;
   /** 当前是否已让被控端发送声音 */
   private audioOn = false;
-  /** 当前是否已让被控端打开麦克风 */
+  /** 当前是否已让被控端打开麦克风（虚拟麦克风转发） */
   private micOn = false;
+  /** 当前是否已在本地控制端服务放行通话麦克风发包（与虚拟麦克风隔离，不发 ControllerMsg::Mic） */
+  private callMicOn = false;
   /** 在采集本机的麦克风（打开中也算） */
   private micCapturing = false;
   /** 本机的手柄现在交给这个会话（GamepadHub 认它） */
@@ -501,6 +509,27 @@ export class RemoteSession implements GamepadTarget {
       this.setAudioEnabled(false, false);
     };
     this.mic.onEnded = (error) => this.micFailed(error);
+    const applyAudioPrefs = () => {
+      const p = getAudioPrefs();
+      this.audio.setVolume(p.volume);
+      this.audio.setSinkId(p.speakerDevice ?? "");
+      if (this.micCapturing && p.micDevice !== this.lastMicDevice) {
+        this.lastMicDevice = p.micDevice;
+        this.mic.switchDevice(p.micDevice ?? "").catch((e: unknown) => {
+          if (this.micCapturing) this.micFailed(typeof e === "string" ? (e as MicError) : "failed");
+        });
+      } else {
+        this.lastMicDevice = p.micDevice;
+      }
+      if (this.inCall && this.sid !== null && p.callVoiceVolume !== this.lastVoiceGain) {
+        this.lastVoiceGain = p.callVoiceVolume;
+        this.pushCallVoiceGain(p.callVoiceVolume);
+      } else {
+        this.lastVoiceGain = p.callVoiceVolume;
+      }
+    };
+    applyAudioPrefs();
+    this.unAudioPrefs = subscribeAudioPrefs(applyAudioPrefs);
   }
 
   /**
@@ -600,6 +629,7 @@ export class RemoteSession implements GamepadTarget {
     this.micState = null;
     this.micDetail = null;
     this.micOn = false;
+    this.callMicOn = false;
     // 通话也一样：对方重新说能不能通话。上一次连接里的通话随连接断开已经结束了
     this.endCall(false);
     this.callState = null;
@@ -829,6 +859,9 @@ export class RemoteSession implements GamepadTarget {
     this.view.dispose();
     clearTimeout(this.viewTimer);
     clearTimeout(this.followTimer);
+    clearTimeout(this.voiceGainTimer);
+    this.unAudioPrefs?.();
+    this.unAudioPrefs = null;
     // 断开连接对方就挂断了，不用另外说
     this.endCall(false);
     if (this.sid !== null) this.command({ cmd: "disconnect", sid: this.sid });
@@ -931,7 +964,7 @@ export class RemoteSession implements GamepadTarget {
         this.syncMic();
         break;
       case "call":
-        if (this.mode !== "desktop") return;
+        if (this.mode !== "desktop" && this.mode !== "viewOnly") return;
         this.onCallState(ev.state, ev.detail);
         break;
       case "camera":
@@ -1782,17 +1815,37 @@ export class RemoteSession implements GamepadTarget {
    * 它会一直等着，能用了自动接上）；对方说 ready 时才采集本机的麦克风。不满足了就停止采集、告诉对方关掉（放开设备）
    */
   private syncMic() {
-    // 通话中：只在接通（active）时发，对方把它放进耳机 / 扬声器，和虚拟麦克风无关（不看 micState，
-    // 也不会让对方去装虚拟麦克风的驱动）；接通之前、对方设备出错在重试时先不发，免得落进虚拟麦克风。
+    // 通话中：只在接通（active）时发，通过本地 Command::Call { mic } 放行，绝不发 Command::Mic 给被控端，
+    // 彻底避免触碰被控端 USB 虚拟麦克风（无设备插入提示音，且仅观看模式下照常通话）。
     // 切到别的标签也照常发：通话不该因为看了一眼别的电脑就断了声
     const calling = this.inCall;
     const usable = calling
       ? this.callState === "active"
-      : this.micState !== null && this.micState !== "unsupported";
+      : !this.viewOnly && this.micState !== null && this.micState !== "unsupported";
     const want =
       this.micEnabled && (calling || this.foreground) && this.sid !== null && !this.disposed && usable;
-    if (want !== this.micOn && this.sid !== null) this.command({ cmd: "mic", sid: this.sid, enabled: want });
-    this.micOn = want;
+
+    if (calling) {
+      // 若通话前普通虚拟麦克风开着，先关闭虚拟麦克风通道
+      if (this.micOn) {
+        if (this.sid !== null) this.command({ cmd: "mic", sid: this.sid, enabled: false });
+        this.micOn = false;
+      }
+      if (want !== this.callMicOn && this.sid !== null) {
+        this.command({ cmd: "call", sid: this.sid, on: true, mic: want });
+      }
+      this.callMicOn = want;
+    } else {
+      if (this.callMicOn) {
+        if (this.sid !== null) this.command({ cmd: "call", sid: this.sid, on: true, mic: false });
+        this.callMicOn = false;
+      }
+      if (want !== this.micOn && this.sid !== null) {
+        this.command({ cmd: "mic", sid: this.sid, enabled: want });
+      }
+      this.micOn = want;
+    }
+
     const capture = want && (calling || this.micState === "ready");
     if (capture === this.micCapturing) return;
     this.micCapturing = capture;
@@ -1800,7 +1853,9 @@ export class RemoteSession implements GamepadTarget {
       this.mic.stop();
       return;
     }
-    this.mic.start().catch((e: unknown) => {
+    const micDevice = getAudioPrefs().micDevice ?? "";
+    this.lastMicDevice = micDevice || null;
+    this.mic.start(micDevice).catch((e: unknown) => {
       if (this.micCapturing) this.micFailed(typeof e === "string" ? (e as MicError) : "failed");
     });
   }
@@ -1817,9 +1872,10 @@ export class RemoteSession implements GamepadTarget {
 
   // ───────────────────────── 语音通话 ─────────────────────────
 
-  /** 现在能发起通话：远程桌面（仅观看、应用、扩展屏都不行）、连着、对方说能通话、还没在通话 */
+  /** 现在能发起通话：普通桌面或仅观看模式（应用、扩展屏不行）、连着、对方说能通话、还没在通话 */
   get canCall(): boolean {
-    return this.mode === "desktop" && this.state === "live" && this.sid !== null && !this.disposed
+    return (this.mode === "desktop" || this.mode === "viewOnly")
+      && this.state === "live" && this.sid !== null && !this.disposed
       && !this.inCall && this.callState === "ready";
   }
 
@@ -1839,12 +1895,27 @@ export class RemoteSession implements GamepadTarget {
     this.micBeforeCall = this.micEnabled;
     // 被控端静音会把对方的耳机静掉，对方就听不到这边了：通话时先关掉
     if (this.hostMuteWanted) this.setHostMute(false);
-    this.command({ cmd: "call", sid: this.sid, on: true });
+    const voiceGain = getAudioPrefs().callVoiceVolume;
+    this.lastVoiceGain = voiceGain;
+    this.command(
+      voiceGain === 100
+        ? { cmd: "call", sid: this.sid, on: true }
+        : { cmd: "call", sid: this.sid, on: true, voiceGain },
+    );
     this.micEnabled = true;
     this.micError = null;
     this.syncAudio();
     this.syncMic();
     this.emit();
+  }
+
+  /** 通话中拖动对方人声音量滑条时节流通知被控端调整混音增益 */
+  private pushCallVoiceGain(voiceGain: number) {
+    clearTimeout(this.voiceGainTimer);
+    this.voiceGainTimer = setTimeout(() => {
+      if (!this.inCall || this.sid === null || this.disposed) return;
+      this.command({ cmd: "call", sid: this.sid, on: true, voiceGain });
+    }, 60);
   }
 
   /** 挂断：告诉对方，麦克风回到通话前的样子 */
@@ -1879,18 +1950,31 @@ export class RemoteSession implements GamepadTarget {
       return;
     }
     const waiting = state === "ready" && this.callSince === null && was !== "failed";
-    if (state === "active") this.callSince ??= Date.now();
-    else if (state !== "failed" && !waiting) return this.endCall(false);
+    if (state === "active") {
+      if (this.callSince === null) {
+        this.callSince = Date.now();
+        const prefs = getAudioPrefs();
+        playCallChime("join", prefs.speakerDevice ?? "", prefs.volume);
+      }
+    } else if (state !== "failed" && !waiting) {
+      return this.endCall(false);
+    }
     this.syncMic();
   }
 
   /** 结束通话（本机这边）：`tell` = 告诉对方挂断（对方结束的、断线了就不用） */
   private endCall(tell: boolean) {
     if (!this.inCall) return;
+    const wasConnected = this.callSince !== null;
     this.inCall = false;
     this.callSince = null;
+    this.callMicOn = false;
     if (tell && this.sid !== null) this.command({ cmd: "call", sid: this.sid, on: false });
-    this.micEnabled = this.micBeforeCall;
+    if (wasConnected && !this.disposed) {
+      const prefs = getAudioPrefs();
+      playCallChime("leave", prefs.speakerDevice ?? "", prefs.volume);
+    }
+    this.micEnabled = this.viewOnly ? false : this.micBeforeCall;
     this.micBeforeCall = false;
     this.syncMic();
     this.syncAudio();
@@ -2346,10 +2430,13 @@ export class RemoteSession implements GamepadTarget {
       this.remoteFiles = null;
       this.resumeClipboard = this.clipboardSync;
       this.clipboardSync = false;
-      // 仅观看时不能通话：挂断（对方也会因为仅观看结束通话，这里先说一声，不等它）
-      this.endCall(true);
-      this.callState = this.callDetail = null;
-      this.micEnabled = this.privacyWanted = this.hostMuteWanted = false;
+      // 仅观看模式保持正在进行的语音通话（只停用普通虚拟麦克风、键鼠、剪贴板和防窥）
+      if (this.inCall) {
+        this.micBeforeCall = false;
+      } else {
+        this.micEnabled = false;
+      }
+      this.privacyWanted = this.hostMuteWanted = false;
       this.micState = this.gamepadState = this.privacyState = this.hostMute = null;
       this.syncVirtualDisplay(null);
       this.hostMuteFailed = this.privacyWarning = false;

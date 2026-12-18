@@ -25,6 +25,7 @@ export class MicCapture {
   private stream: MediaStream | null = null;
   private ctx: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
+  private currentDeviceId = "";
   /** 把采集到的声音接到 Worker 上；null = 停止 */
   private readonly attach: (port: MessagePort | null) => void;
 
@@ -36,22 +37,28 @@ export class MicCapture {
     return this.node !== null;
   }
 
-  /** 开始采集（第一次会请用户允许使用麦克风）。失败时抛出 MicError；中途被 stop 了就什么也不做 */
-  async start(): Promise<void> {
+  /** 开始采集（第一次会请用户允许使用麦克风）。支持指定 deviceId（"" = 系统默认）。失败时抛出 MicError */
+  async start(deviceId = ""): Promise<void> {
     if (this.running) return;
     const gen = ++this.gen;
     if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined" || typeof AudioContext === "undefined") {
       throw "unsupported" satisfies MicError;
     }
+    const audio: MediaTrackConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      channelCount: 1,
+      ...(deviceId ? { deviceId: { ideal: deviceId } } : {}),
+    };
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      });
+      stream = await navigator.mediaDevices.getUserMedia({ audio });
     } catch (e) {
       if (gen !== this.gen) return;
       throw errorOf(e);
     }
+    this.currentDeviceId = deviceId;
     if (gen !== this.gen) {
       for (const t of stream.getTracks()) t.stop();
       return;
@@ -94,6 +101,13 @@ export class MicCapture {
       this.stop();
       this.onEnded?.("noDevice");
     });
+  }
+
+  /** 通话或麦克风转发中热切换输入设备（设备 ID 变化时无缝重开） */
+  async switchDevice(deviceId = ""): Promise<void> {
+    if (!this.running || this.currentDeviceId === deviceId) return;
+    this.stop();
+    await this.start(deviceId);
   }
 
   stop() {

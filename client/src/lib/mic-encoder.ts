@@ -4,13 +4,13 @@
 import { AUDIO_FRAME, AUDIO_RATE, audioPacket } from "./media.ts";
 import { OpusStream } from "./opus.ts";
 
-/** Opus 48 kHz 单声道，每包 20 ms，32 kbps：说话足够清楚 */
+/** Opus 48 kHz 单声道，每包 20 ms，48 kbps：全频带人声清晰饱满 */
 const FRAME_US = (AUDIO_FRAME * 1e6) / AUDIO_RATE;
 const MIC_CONFIG = {
   codec: "opus",
   sampleRate: AUDIO_RATE,
   numberOfChannels: 1,
-  bitrate: 32_000,
+  bitrate: 48_000,
   opus: { frameDuration: FRAME_US },
 } satisfies AudioEncoderConfig;
 

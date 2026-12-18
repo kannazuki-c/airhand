@@ -253,6 +253,10 @@ export interface HostState {
   audioExclude?: { app: string | null } | null;
   /** 允许控制端在远程时和本机的用户语音通话。这个系统不能通话、旧版服务时为 null（不显示） */
   voiceCall?: boolean | null;
+  /** Windows：当前正在进行的语音通话（被控端视角） */
+  call?: HostCall | null;
+  /** Windows：被控端语音通话音量与设备偏好 */
+  callPrefs?: HostCallPrefs | null;
   /** Windows、macOS：旧版服务没有 policy；只有支持隐私屏保的 Windows 可以选择防窥方式。 */
   privacySettings: {
     policy: PrivacyPolicy | null;
@@ -276,6 +280,51 @@ export interface HostState {
   canUninstall: boolean;
 }
 
+/** 被控端正在进行的语音通话（与 Rust 的 status::HostCall 对应） */
+export interface HostCall {
+  sessionId: number;
+  peerName: string;
+  startedAtMs: number;
+  micMuted: boolean;
+  micError: string | null;
+  speakerError: string | null;
+}
+
+/** 被控端语音通话的音量与设备偏好（与 Rust 的 status::HostCallPrefs 对应） */
+export interface HostCallPrefs {
+  /** 被控端听到的控制端说话音量（0–200%） */
+  speakerVolume: number;
+  /** 选定的录音设备 WASAPI ID；null = 跟随系统默认 */
+  micDevice: string | null;
+  /** 选定的播放设备 WASAPI ID；null = 跟随系统默认 */
+  speakerDevice: string | null;
+}
+
+/** 本机单个音频设备（与 Rust 的 wasapi::AudioDevice 对应） */
+export interface HostAudioDevice {
+  id: string;
+  name: string;
+  default: boolean;
+}
+
+/** 本机可用的音频录制与播放设备列表 */
+export interface HostAudioDevices {
+  inputs: HostAudioDevice[];
+  outputs: HostAudioDevice[];
+}
+
+/** 控制端音频偏好（与 Rust 的 config::ControllerAudioPrefs 对应） */
+export interface ControllerAudioPrefs {
+  /** 控制端远程总音量（0–200%） */
+  volume: number;
+  /** 通话时对方人声音量（0–200%） */
+  callVoiceVolume: number;
+  /** 控制端麦克风设备 ID；null = 跟随系统默认 */
+  micDevice: string | null;
+  /** 控制端播放设备 ID；null = 跟随系统默认 */
+  speakerDevice: string | null;
+}
+
 /** 主窗口里对本机和 Airhand 本身的操作（与 Rust 的 Action 对应，以 cmd 区分） */
 export type HostAction =
   | { cmd: "kickAll" }
@@ -285,6 +334,10 @@ export type HostAction =
   | { cmd: "setLockOnEnd"; on: boolean }
   | { cmd: "setAudioExclude"; app: string | null }
   | { cmd: "setVoiceCall"; on: boolean }
+  | { cmd: "hangUpCall" }
+  | { cmd: "setCallMicMuted"; muted: boolean }
+  | { cmd: "setCallPrefs"; prefs: HostCallPrefs }
+  | { cmd: "showCallWindow" }
   | { cmd: "setRemoteTerminal"; on: boolean }
   | { cmd: "setViewOnly"; on: boolean }
   | { cmd: "setWaylandMode"; mode: NonNullable<HostState["waylandMode"]> }
@@ -309,6 +362,15 @@ export interface LocalHost {
   virtualDisplayGpus(): Promise<string[]>;
   /** 正在出声的程序的文件名（Windows；"远程声音里不包括"从里面选） */
   audioApps(): Promise<string[]>;
+  /** 本机可用的音频录制与播放设备列表（Windows） */
+  audioDevices(): Promise<HostAudioDevices>;
+  /** 被控端独立通话浮窗的窗口控制 */
+  callWindow: {
+    setPin(pinned: boolean): Promise<void>;
+    minimize(): Promise<void>;
+    resize(height: number): Promise<void>;
+    show(): Promise<void>;
+  };
   /** 变了（包括在托盘菜单里操作的）。返回取消订阅的函数 */
   onChanged(cb: (s: HostState) => void): () => void;
   run(action: HostAction): Promise<void>;
@@ -730,7 +792,7 @@ export type Command =
   | { cmd: "virtualDisplay"; sid: number; settings: VirtualDisplaySettings }
   /** 打开 / 关闭本机的麦克风（打开之后 Worker 把编好的声音包发给控制端服务，见 media.ts 的 micMessage） */
   | { cmd: "mic"; sid: number; enabled: boolean }
-  | { cmd: "call"; sid: number; on: boolean }
+  | { cmd: "call"; sid: number; on: boolean; voiceGain?: number; mic?: boolean }
   | { cmd: "camera"; sid: number; generation: number }
   /** 打开 / 关闭被控端的防窥模式，实际保护范围由对方的 privacy 状态说明 */
   | { cmd: "privacy"; sid: number; on: boolean }
@@ -808,6 +870,8 @@ export interface Backend {
   saveSoftwareCursor?(on: boolean): Promise<void>;
   /** 桌面版在 config.toml 里记住主题色和首页背景（控制台的数据目录是临时的）；网页版由 theme.ts 写入浏览器存储 */
   saveLook?(accent: AccentPref, backdrop: BackdropPref): Promise<void>;
+  /** 桌面版在 config.toml 里记住控制端音频偏好（总音量、对方人声音量、麦克风与播放设备） */
+  saveAudioPrefs?(prefs: ControllerAudioPrefs): Promise<void>;
   /** 语言被切换（包括在托盘菜单里切换） */
   onLangChanged(cb: (lang: Lang) => void): () => void;
   /** 让窗口全屏（桌面版；网页版只有网页全屏，什么也不做） */

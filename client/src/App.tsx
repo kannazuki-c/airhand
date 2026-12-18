@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { GridView } from "./components/GridView";
 import { HomeView } from "./components/HomeView";
+import { HostCallView } from "./components/HostCallView";
 import { Popouts } from "./components/PopoutView";
 import { SessionView } from "./components/SessionView";
 import { SettingsView } from "./components/SettingsView";
@@ -23,6 +24,10 @@ const TerminalView = lazy(() => import("./components/TerminalView").then((m) => 
 export function App() {
   // 语言切换时整个界面重新渲染
   useLang();
+  // 被控端独立迷你通话浮窗（index.html#host-call）
+  if (typeof window !== "undefined" && window.location.hash === "#host-call") {
+    return <HostCallView />;
+  }
   // 网页版：不是安全页面（HTTPS / localhost）或浏览器太旧，没有视频解码可用
   const unsupported = webUnsupported();
   return unsupported ? <WebUnsupported reason={unsupported} /> : <Main />;

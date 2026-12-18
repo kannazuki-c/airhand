@@ -1,13 +1,29 @@
 // 桌面端把本机和连接表单并列；控制端没有被控服务，用相同位置展示最近连接。
-import { lazy, Suspense, useEffect, useState } from "react";
-import { api, type HostState } from "../lib/api";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { api, type HostCall, type HostCallPrefs, type HostState } from "../lib/api";
 import { fmtCode, hostAction } from "../lib/actions";
 import { useT, type MsgKey } from "../lib/i18n";
 import { problemText } from "../lib/messages";
 import { store, useStore } from "../lib/store";
+import { fmtCallTime, useNow } from "./CallPanel";
 import { ConnectCard } from "./ConnectCard";
 import { DeviceList } from "./DeviceList";
-import { IconCheck, IconCopy, IconInfo, IconRefresh, IconShieldCheck, IconTerminal, IconWarn } from "./Icons";
+import {
+  IconCheck,
+  IconCopy,
+  IconInfo,
+  IconMic,
+  IconMicOff,
+  IconPhone,
+  IconPhoneHangUp,
+  IconPopOut,
+  IconRefresh,
+  IconShieldCheck,
+  IconTerminal,
+  IconVolume,
+  IconVolumeOff,
+  IconWarn,
+} from "./Icons";
 import { OsIcon, osKind } from "./OsIcons";
 import { PairingCode } from "./PairingCode";
 
@@ -223,6 +239,8 @@ function Codes({ host }: { host: HostState }) {
 function Controllers({ host }: { host: HostState }) {
   const t = useT();
   const list = host.controllers;
+  const call = host.call ?? null;
+  const callPrefs = host.callPrefs ?? { speakerVolume: 100, micDevice: null, speakerDevice: null };
   return (
     <div className="controllers" role="status">
       <div className="controllers-head">
@@ -233,33 +251,116 @@ function Controllers({ host }: { host: HostState }) {
         </button>
       </div>
       <ul className="controller-list">
-        {list.map((c) => (
-          <li key={c.id} className="controller">
-            {/* 知道对方系统时显示系统标志（和"我的设备"一样），否则是名字的首字母 */}
-            <span className="avatar small" title={c.os || undefined}>
-              {c.os && osKind(c.os) !== "other" ? <OsIcon os={c.os} size={17} /> : (c.name || "?").slice(0, 1).toUpperCase()}
-            </span>
-            <span className="controller-meta">
-              <span className="controller-name">
-                <span className="ellipsis">{c.name || t("host.unknownDevice")}</span>
-                {c.terminal && <span className="badge">{t("host.viaTerminal")}</span>}
-                {c.application && <span className="badge">{t("connect.application")}</span>}
-                {c.extension && <span className="badge">{t("connect.extension")}</span>}
-                {c.viewOnly && <span className="badge">{t("connect.viewOnly")}</span>}
-              </span>
-              <span className="controller-sub">
-                {c.ip}
-                {c.safety && (
-                  <span title={t("host.safetyHint")}>
-                    {" · "}
-                    {t("host.safety", { code: c.safety })}
+        {list.map((c) => {
+          const activeCall = call && call.sessionId === c.id ? call : null;
+          return (
+            <li key={c.id} className={`controller ${activeCall ? "in-call" : ""}`}>
+              <div className="controller-row">
+                {/* 知道对方系统时显示系统标志（和"我的设备"一样），否则是名字的首字母 */}
+                <span className="avatar small" title={c.os || undefined}>
+                  {c.os && osKind(c.os) !== "other" ? <OsIcon os={c.os} size={17} /> : (c.name || "?").slice(0, 1).toUpperCase()}
+                </span>
+                <span className="controller-meta">
+                  <span className="controller-name">
+                    <span className="ellipsis">{c.name || t("host.unknownDevice")}</span>
+                    {activeCall && (
+                      <span className="badge call-live">
+                        <IconPhone size={11} />
+                        {t("call.badge")}
+                      </span>
+                    )}
+                    {c.terminal && <span className="badge">{t("host.viaTerminal")}</span>}
+                    {c.application && <span className="badge">{t("connect.application")}</span>}
+                    {c.extension && <span className="badge">{t("connect.extension")}</span>}
+                    {c.viewOnly && <span className="badge">{t("connect.viewOnly")}</span>}
                   </span>
-                )}
-              </span>
-            </span>
-          </li>
-        ))}
+                  <span className="controller-sub">
+                    {c.ip}
+                    {c.safety && (
+                      <span title={t("host.safetyHint")}>
+                        {" · "}
+                        {t("host.safety", { code: c.safety })}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </div>
+              {activeCall && <ControllerCallBar call={activeCall} prefs={callPrefs} />}
+            </li>
+          );
+        })}
       </ul>
+    </div>
+  );
+}
+
+/** 本机卡片里内嵌的通话控制条（与独立浮窗双向同步） */
+function ControllerCallBar({ call, prefs }: { call: HostCall; prefs: HostCallPrefs }) {
+  const t = useT();
+  const now = useNow(true);
+  const [localVol, setLocalVol] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    setLocalVol(null);
+  }, [prefs.speakerVolume]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const volume = localVol ?? prefs.speakerVolume;
+  const onVolume = (v: number) => {
+    setLocalVol(v);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      hostAction({ cmd: "setCallPrefs", prefs: { ...prefs, speakerVolume: v } });
+    }, 80);
+  };
+  return (
+    <div className="controller-call">
+      <div className="controller-call-top">
+        <span className="controller-call-timer">{fmtCallTime(now - call.startedAtMs)}</span>
+        <div className="controller-call-vol">
+          {volume === 0 ? <IconVolumeOff size={13} /> : <IconVolume size={13} />}
+          <input
+            type="range"
+            className="controller-call-range"
+            min={0}
+            max={200}
+            step={5}
+            value={volume}
+            aria-label={t("call.speakerVolume")}
+            onChange={(e) => onVolume(Number(e.target.value))}
+          />
+          <span className="controller-call-pct">{volume}%</span>
+        </div>
+      </div>
+      <div className="controller-call-actions">
+        <button
+          type="button"
+          className={`ghost-btn small ${call.micMuted ? "active" : ""}`}
+          aria-pressed={call.micMuted}
+          onClick={() => hostAction({ cmd: "setCallMicMuted", muted: !call.micMuted })}
+        >
+          {call.micMuted ? <IconMicOff size={14} /> : <IconMic size={14} />}
+          <span>{t(call.micMuted ? "call.unmuteMic" : "call.muteMic")}</span>
+        </button>
+        <button
+          type="button"
+          className="ghost-btn small"
+          title={t("call.showWindow")}
+          onClick={() => hostAction({ cmd: "showCallWindow" })}
+        >
+          <IconPopOut size={14} />
+          <span>{t("call.showWindow")}</span>
+        </button>
+        <button
+          type="button"
+          className="danger-ghost small"
+          onClick={() => hostAction({ cmd: "hangUpCall" })}
+        >
+          <IconPhoneHangUp size={14} />
+          <span>{t("call.hangUp")}</span>
+        </button>
+      </div>
+      {call.micError && <div className="controller-call-note">{t("call.hostMicError", { detail: call.micError })}</div>}
+      {call.speakerError && <div className="controller-call-note">{t("call.hostSpeakerError", { detail: call.speakerError })}</div>}
     </div>
   );
 }
