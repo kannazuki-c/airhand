@@ -1160,11 +1160,15 @@ pub enum ControllerMsg {
         #[n(1)]
         action: Annotation,
     },
-    /// 开始 / 挂断语音通话（见模块说明的"语音通话"）。只在 [`HostMsg::Call`] 说能通话时开始
+    /// 开始 / 挂断语音通话（见模块说明的"语音通话"）。只在 [`HostMsg::Call`] 说能通话时开始。
+    /// `voice_gain`：控制端希望被控端人声混音增益（百分比 0–200，`None` 表示沿用当前值，默认 100）；
+    /// 通话中也可发 `{ on: true, voice_gain: Some(pct) }` 实时调节
     #[n(23)]
     Call {
         #[n(0)]
         on: bool,
+        #[n(1)]
+        voice_gain: Option<u8>,
     },
 }
 

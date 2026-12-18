@@ -257,10 +257,16 @@ pub enum Command {
         sid: u32,
         enabled: bool,
     },
-    /// 开始 / 挂断语音通话（见 `airhand_proto::session` 的"语音通话"）。通话期间界面照常打开麦克风、交声音包
+    /// 开始 / 挂断语音通话（见 `airhand_proto::session` 的"语音通话"）。
+    /// `voice_gain`：控制端调节对方人声混音增益（百分比 0–200，可选）；
+    /// `mic`：本地通话发麦开关（不发送给被控端，也不触碰被控端虚拟麦克风；仅观看模式下照常放行）
     Call {
         sid: u32,
         on: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        voice_gain: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mic: Option<bool>,
     },
     Camera {
         sid: u32,
@@ -480,8 +486,10 @@ struct SessionHandle {
 /// 一个会话的麦克风
 struct Mic {
     tx: mpsc::Sender<Bytes>,
-    /// 界面打开了麦克风（[`Command::Mic`]）：关着的时候交过来的包不发
+    /// 界面打开了虚拟麦克风转发（[`Command::Mic`]）：仅观看下被禁
     on: AtomicBool,
+    /// 语音通话期间本地发麦开关（[`Command::Call`] 的 `mic`）：与虚拟麦克风隔离，仅观看下照常放行
+    call_on: AtomicBool,
 }
 
 struct Inner {
@@ -720,6 +728,7 @@ impl ControllerService {
         let mic = Mic {
             tx: mic_tx,
             on: AtomicBool::new(false),
+            call_on: AtomicBool::new(false),
         };
         let (file_keys, file_streams) = link.files;
         let (files, files_task) = Files::start(
@@ -894,7 +903,33 @@ impl ControllerService {
                 s.mic.on.store(enabled, Ordering::Relaxed);
                 return s.tx.send(ControllerMsg::Mic { enabled });
             }
-            Command::Call { sid, on } => (sid, ControllerMsg::Call { on }),
+            Command::Call {
+                sid,
+                on,
+                voice_gain,
+                mic,
+            } => {
+                let sessions = self.inner.sessions.lock().unwrap();
+                let s = sessions.get(&sid).ok_or(Problem::NoSession)?;
+                if !on {
+                    s.mic.call_on.store(false, Ordering::Relaxed);
+                    return s.tx.send(ControllerMsg::Call {
+                        on: false,
+                        voice_gain: None,
+                    });
+                }
+                if let Some(m) = mic {
+                    s.mic.call_on.store(m, Ordering::Relaxed);
+                    // 仅切换通话发麦开关：不往网络发冗余消息，绝不触碰被控端虚拟麦克风
+                    if voice_gain.is_none() {
+                        return Ok(());
+                    }
+                }
+                return s.tx.send(ControllerMsg::Call {
+                    on: true,
+                    voice_gain: voice_gain.map(|v| v.min(200)),
+                });
+            }
             Command::Camera { sid, generation } => {
                 let sessions = self.inner.sessions.lock().unwrap();
                 let s = sessions.get(&sid).ok_or(Problem::NoSession)?;
@@ -1087,7 +1122,9 @@ impl ControllerService {
     pub fn mic(&self, sid: u32, packet: Bytes) -> Result<(), Problem> {
         let sessions = self.inner.sessions.lock().unwrap();
         let s = sessions.get(&sid).ok_or(Problem::NoSession)?;
-        if s.tx.view_only() || !s.mic.on.load(Ordering::Relaxed) {
+        let allow = s.mic.call_on.load(Ordering::Relaxed)
+            || (!s.tx.view_only() && s.mic.on.load(Ordering::Relaxed));
+        if !allow {
             return Ok(());
         }
         if packet.len() > media::MAX_AUDIO_PACKET || media::AudioHeader::decode(&packet).is_none() {

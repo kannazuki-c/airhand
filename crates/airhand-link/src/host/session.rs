@@ -168,8 +168,8 @@ pub enum Request {
     },
     /// 打开 / 关闭控制端的麦克风（见 [`MicSink`]）
     Mic(bool),
-    /// 开始 / 挂断语音通话（见 `airhand_proto::session` 的"语音通话"）
-    Call(bool),
+    /// 开始 / 挂断语音通话（见 `airhand_proto::session` 的"语音通话"），可选携带对方人声混音增益（0–200%）
+    Call { on: bool, voice_gain: Option<u8> },
     /// 控制端的摄像头：0 拔掉，非零是这次插入的代号。
     Camera(u32),
     CameraFrame {
@@ -188,11 +188,15 @@ pub enum Request {
 }
 
 impl Request {
-    /// 仅观看只放行音视频请求。新加的操作默认不允许。
+    /// 仅观看只放行音视频和语音通话请求（不放行输入、虚拟麦克风等控制权）。新加的操作默认不允许。
     fn allowed_for_viewer(&self) -> bool {
         matches!(
             self,
-            Self::Settings(_) | Self::Keyframe(_) | Self::View(_) | Self::Audio(_)
+            Self::Settings(_)
+                | Self::Keyframe(_)
+                | Self::View(_)
+                | Self::Audio(_)
+                | Self::Call { .. }
         )
     }
 }
@@ -502,9 +506,8 @@ async fn drive<P: Platform>(
     let desktop = matches!(admitted.mode, SessionMode::Desktop | SessionMode::ViewOnly);
     let mut view_only = admitted.mode == SessionMode::ViewOnly;
     incoming.set_acks(platform.acks());
-    if !view_only {
-        incoming.set_mic(platform.mic());
-    }
+    // 始终挂上 MicSink：虚拟麦克风由 Request::Mic 过滤保护（仅观看下 lease 为 None），语音通话走独立 call 通道
+    incoming.set_mic(platform.mic());
     if let Some(files) = files {
         files.set_paused(view_only);
     }
@@ -547,7 +550,6 @@ async fn drive<P: Platform>(
                 if let Some(files) = files {
                     files.set_paused(on);
                 }
-                incoming.set_mic(if on { None } else { platform.mic() });
             }
             // 先确认模式，再重新公布控制能力，控制端不会把它们当作仅观看期间的过期消息。
             out.send(&HostMsg::ViewOnly { on, locked })?;

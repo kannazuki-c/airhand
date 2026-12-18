@@ -93,8 +93,10 @@ export const contract = {
     },
     {
       "cmd": "call",
+      "mic": true,
       "on": true,
-      "sid": 3
+      "sid": 3,
+      "voiceGain": 150
     },
     {
       "cmd": "mic",

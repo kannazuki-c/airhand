@@ -298,7 +298,10 @@ pub(crate) fn request(m: ControllerMsg) -> Option<Request> {
         }
         ControllerMsg::ViewOnly { on } => Request::ViewOnly(on),
         ControllerMsg::Mic { enabled } => Request::Mic(enabled),
-        ControllerMsg::Call { on } => Request::Call(on),
+        ControllerMsg::Call { on, voice_gain } => Request::Call {
+            on,
+            voice_gain: voice_gain.map(|v| v.min(200)),
+        },
         ControllerMsg::Camera { generation } => Request::Camera(generation),
         ControllerMsg::Privacy { on } => Request::Privacy(on),
         ControllerMsg::Extend { on } => Request::Extend(on),
