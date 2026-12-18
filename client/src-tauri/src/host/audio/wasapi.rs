@@ -4,13 +4,17 @@
 //! 不支持时按设备混音格式采集，自己做声道下混与线性重采样。
 
 use anyhow::{Context, Result, bail};
+use serde::Serialize;
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{Endpoints::IAudioEndpointVolume, *};
+use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Com::{
     BLOB, CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize, StructuredStorage::PROPVARIANT,
+    CoUninitialize, STGM_READ,
 };
-use windows::Win32::System::Variant::VT_BLOB;
-use windows::core::{GUID, Interface, Ref, implement};
+use windows::Win32::System::Variant::{VT_BLOB, VT_LPWSTR};
+use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+use windows::core::{GUID, HSTRING, Interface, Ref, implement};
 
 use std::mem::ManuallyDrop;
 use std::sync::mpsc;
@@ -238,6 +242,11 @@ impl Loopback {
         read_packets(&self.capture, &mut self.conv, out)
     }
 
+    /// 当前环回采集的物理输出设备 ID
+    pub fn device_id(&self) -> &str {
+        &self.device_id
+    }
+
     /// 默认输出设备是否已经换了（或者没了）。
     pub fn default_changed(&self) -> bool {
         unsafe {
@@ -367,15 +376,18 @@ pub(crate) struct Recording {
 }
 
 impl Recording {
-    /// 默认的通信录音设备（没单独设过的话就是默认录音设备）；是 `skip` 的（Airhand 自己的虚拟麦克风）就换默认录音设备，
-    /// 也是的话不录
-    pub(crate) fn open(skip: fn(&IMMDevice) -> bool) -> Result<Self> {
+    /// 打开指定（或默认）录音设备；`preferred` 为 `None` 或找不到/不可用时自动回退到系统默认通信/默认录音设备，
+    /// 自动避开 `skip`（Airhand 自己的虚拟麦克风）
+    pub(crate) fn open_device(
+        preferred: Option<&str>,
+        skip: fn(&IMMDevice) -> bool,
+    ) -> Result<Self> {
         let com = Com::init()?;
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
                     .context("can't create MMDeviceEnumerator")?;
-            let device = Self::choose(&enumerator, skip)?;
+            let device = Self::choose(&enumerator, preferred, skip)?;
             let device_id = device_id(&device)?;
             let (client, conv) = endpoint(&device, true, 0)?;
             opt_out_of_ducking(&client);
@@ -398,9 +410,27 @@ impl Recording {
         }
     }
 
-    unsafe fn choose(en: &IMMDeviceEnumerator, skip: fn(&IMMDevice) -> bool) -> Result<IMMDevice> {
+    unsafe fn choose(
+        en: &IMMDeviceEnumerator,
+        preferred: Option<&str>,
+        skip: fn(&IMMDevice) -> bool,
+    ) -> Result<IMMDevice> {
+        if let Some(id) = preferred.filter(|s| !s.is_empty()) {
+            if let Ok(d) = unsafe { en.GetDevice(&HSTRING::from(id)) }
+                && unsafe { d.GetState() }.ok() == Some(DEVICE_STATE_ACTIVE)
+                && !skip(&d)
+            {
+                return Ok(d);
+            }
+            tracing::debug!(
+                device = id,
+                "preferred microphone unavailable, falling back to default"
+            );
+        }
         let mut found = false;
-        for role in [eCommunications, eConsole] {
+        // 优先用系统默认录音设备（eConsole）：Windows 上蓝牙耳机的 16kHz 窄带 Hands-Free 麦常占着 eCommunications，
+        // 优先 eConsole 可避免无意中把蓝牙耳机切进 HFP 低音质压缩模式
+        for role in [eConsole, eCommunications] {
             if let Ok(d) = unsafe { en.GetDefaultAudioEndpoint(eCapture, role) } {
                 found = true;
                 if !skip(&d) {
@@ -419,12 +449,143 @@ impl Recording {
         read_packets(&self.capture, &mut self.conv, out).map(|_| ())
     }
 
-    /// 现在该录的已经不是这个了（换了默认录音设备、没了）
-    pub(crate) fn device_changed(&self, skip: fn(&IMMDevice) -> bool) -> bool {
-        match unsafe { Self::choose(&self.enumerator, skip) } {
+    /// 现在该录的已经不是这个了（用户换了偏好设备、换了默认录音设备或设备没了）
+    pub(crate) fn device_changed(
+        &self,
+        preferred: Option<&str>,
+        skip: fn(&IMMDevice) -> bool,
+    ) -> bool {
+        match unsafe { Self::choose(&self.enumerator, preferred, skip) } {
             Ok(d) => device_id(&d).map_or(true, |id| id != self.device_id),
             Err(_) => true,
         }
+    }
+}
+
+/// 打开指定（或系统默认）播放设备；指定设备不可用时回退系统默认输出
+pub(crate) unsafe fn open_render_device(
+    en: &IMMDeviceEnumerator,
+    preferred: Option<&str>,
+) -> Result<IMMDevice> {
+    if let Some(id) = preferred.filter(|s| !s.is_empty()) {
+        if let Ok(d) = unsafe { en.GetDevice(&HSTRING::from(id)) }
+            && unsafe { d.GetState() }.ok() == Some(DEVICE_STATE_ACTIVE)
+        {
+            return Ok(d);
+        }
+        tracing::debug!(
+            device = id,
+            "preferred audio output unavailable, falling back to default"
+        );
+    }
+    unsafe { en.GetDefaultAudioEndpoint(eRender, eConsole) }
+        .context("no default audio output device")
+}
+
+/// 设备的显示名称（`PKEY_Device_FriendlyName`）
+const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+    pid: 14,
+};
+
+/// 给设置页和通话浮窗列出的单个音频设备
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevice {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
+
+/// 本机可用的音频录制与播放设备列表
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevices {
+    pub inputs: Vec<AudioDevice>,
+    pub outputs: Vec<AudioDevice>,
+}
+
+/// 枚举本机活动的音频录制与播放设备（自动排除 Airhand 虚拟麦克风）
+pub fn list_audio_devices() -> AudioDevices {
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let init_ok = hr.is_ok();
+        let res = list_audio_devices_inner().unwrap_or_default();
+        if init_ok {
+            CoUninitialize();
+        }
+        res
+    }
+}
+
+unsafe fn list_audio_devices_inner() -> Result<AudioDevices> {
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let default_in = [eConsole, eCommunications]
+            .into_iter()
+            .find_map(|role| {
+                let d = en.GetDefaultAudioEndpoint(eCapture, role).ok()?;
+                if crate::host::mic::wasapi::is_virtual_mic(&d) {
+                    return None;
+                }
+                device_id(&d).ok()
+            });
+        let default_out = en
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .ok()
+            .and_then(|d| device_id(&d).ok());
+
+        let inputs = enum_endpoints(
+            &en,
+            eCapture,
+            default_in.as_deref(),
+            crate::host::mic::wasapi::is_virtual_mic,
+        );
+        let outputs = enum_endpoints(&en, eRender, default_out.as_deref(), |_| false);
+        Ok(AudioDevices { inputs, outputs })
+    }
+}
+
+unsafe fn enum_endpoints(
+    en: &IMMDeviceEnumerator,
+    flow: EDataFlow,
+    default_id: Option<&str>,
+    skip: fn(&IMMDevice) -> bool,
+) -> Vec<AudioDevice> {
+    let mut list = Vec::new();
+    let Ok(col) = (unsafe { en.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) }) else {
+        return list;
+    };
+    let count = unsafe { col.GetCount() }.unwrap_or(0);
+    for i in 0..count {
+        let Ok(d) = (unsafe { col.Item(i) }) else {
+            continue;
+        };
+        if skip(&d) {
+            continue;
+        }
+        let Ok(id) = device_id(&d) else {
+            continue;
+        };
+        if id.is_empty() {
+            continue;
+        }
+        let name = unsafe { friendly_name(&d) }.unwrap_or_else(|| id.clone());
+        let default = default_id == Some(id.as_str());
+        list.push(AudioDevice { id, name, default });
+    }
+    list
+}
+
+unsafe fn friendly_name(device: &IMMDevice) -> Option<String> {
+    unsafe {
+        let store: IPropertyStore = device.OpenPropertyStore(STGM_READ).ok()?;
+        let mut v = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME).ok()?;
+        let s = (v.Anonymous.Anonymous.vt == VT_LPWSTR)
+            .then(|| v.Anonymous.Anonymous.Anonymous.pwszVal.to_string().ok())
+            .flatten();
+        let _ = PropVariantClear(&mut v);
+        s.filter(|n| !n.trim().is_empty())
     }
 }
 

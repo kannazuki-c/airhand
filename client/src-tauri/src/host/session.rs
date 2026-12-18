@@ -186,7 +186,7 @@ async fn mic_changed(mic: &mut Option<MicLease>) -> mic::Status {
 }
 
 /// 等到通话的状态可能变了；没在通话时一直等下去
-async fn call_changed(call: &mut Option<CallLease>) -> call::Status {
+async fn call_changed(call: &mut Option<CallLease>) -> call::LeaseEvent {
     match call {
         Some(c) => c.changed().await,
         None => std::future::pending().await,
@@ -287,7 +287,14 @@ pub async fn run(inc: Incoming, gate: Arc<DesktopGate>) -> Result<()> {
                     session_id, senders, slot, identity,
                 )));
             }
-            let mut desktop = Desktop::new(session_id, senders, slot, admitted.key, admitted.mode);
+            let mut desktop = Desktop::new(
+                session_id,
+                admitted.name.clone(),
+                senders,
+                slot,
+                admitted.key,
+                admitted.mode,
+            );
             desktop.identity = Some(identity);
             #[cfg(windows)]
             let desktop = Either::Left(desktop);
@@ -307,6 +314,8 @@ pub async fn run(inc: Incoming, gate: Arc<DesktopGate>) -> Result<()> {
 /// 桌面版一个会话里的东西
 struct Desktop {
     session_id: u64,
+    /// 控制端在握手时上报的设备名称（通话 UI 显示）
+    peer_name: String,
     /// 仅观看不接入本机输入设备和剪贴板；airhand-link 同时过滤请求和文件通道。
     view_only: bool,
     controller: gamepad::Controller,
@@ -450,8 +459,8 @@ enum Tick {
     Camera(CameraState),
     /// 别的会话放开了麦克风，或者该再找一次设备了
     MicCheck,
-    /// 通话打开了设备、打不开了……
-    Call(call::Status),
+    /// 通话打开了设备、打不开了、或本机用户挂断了……
+    Call(call::LeaseEvent),
     /// 本机允不允许通话、别的会话在不在通话变了
     CallCheck,
     /// 防窥模式的状态变了
@@ -467,6 +476,7 @@ enum Tick {
 impl Desktop {
     fn new(
         session_id: u64,
+        peer_name: String,
         senders: Senders,
         presence: ending::Slot,
         controller: gamepad::Controller,
@@ -475,6 +485,7 @@ impl Desktop {
         let screens = virtual_display::join(session_id);
         Self {
             session_id,
+            peer_name,
             view_only: mode == SessionMode::ViewOnly,
             controller,
             gate: None,
@@ -701,9 +712,14 @@ impl Desktop {
         Ok(())
     }
 
-    /// 挂断（控制端挂断、本机不允许了）：控制端还开着麦克风的话回到虚拟麦克风
+    /// 挂断（控制端挂断、本机不允许了）：只有在非仅观看且通话前本就开着虚拟麦克风时才恢复它，
+    /// 绝不因为通话把虚拟麦克风（USB 音频设备）无故插到本机上
     fn end_call(&mut self) -> Result<()> {
-        if self.call.lease.take().is_some() && self.mic.wanted && self.injector.is_some() {
+        if self.call.lease.take().is_some()
+            && !self.view_only
+            && self.mic.wanted
+            && self.injector.is_some()
+        {
             self.open_mic()?;
         }
         Ok(())
@@ -970,14 +986,7 @@ impl Desktop {
             self.camera = None;
             self.mic.lease = None;
             self.mic.sent = None;
-            // 仅观看不能通话：挂断，告诉控制端（它在通话的话就结束了）
-            self.call.lease = None;
-            if self.call.sent.take().is_some() {
-                self.out.send(&HostMsg::Call {
-                    state: CallState::NotAllowed,
-                    detail: None,
-                })?;
-            }
+            // 仅观看模式保留正在进行的语音通话（只回收键鼠/剪贴板/防窥等控制权）
             self.gamepads = Gamepads::new(self.controller, self.session_id, self.out.clone());
             gamepad::ended(self.session_id, true);
             self.gamepad_sent = None;
@@ -1157,6 +1166,10 @@ impl Platform for Desktop {
             self.subscribe_audio()?;
         }
         if self.view_only {
+            // 仅观看模式也允许语音通话：告知对方当前通话可用状态
+            if self.extension.is_none() {
+                self.send_call(self.call_status(), true)?;
+            }
             return Ok(());
         }
         self.offer_control().await
@@ -1239,10 +1252,8 @@ impl Platform for Desktop {
             Request::Input(_) if self.extension.is_some() && self.view.is_empty() => {}
             // 只有 ScreenCast 的会话只能看，手柄和麦克风也不能用来操作本机。
             Request::Input(_) | Request::Mic(_) if self.injector.is_none() => {}
-            // 仅观看、扩展屏、还没能控制的会话不能通话
-            Request::Call(on)
-                if self.injector.is_none() || self.view_only || self.extension.is_some() =>
-            {
+            // 扩展屏不能通话；普通桌面和仅观看模式均允许通话（受本机"允许语音通话"开关约束）
+            Request::Call { on, .. } if self.extension.is_some() => {
                 if on {
                     self.out.send(&HostMsg::Call {
                         state: CallState::NotAllowed,
@@ -1250,9 +1261,23 @@ impl Platform for Desktop {
                     })?;
                 }
             }
-            Request::Call(true) => {
-                if self.call.lease.is_none() {
-                    match call::start(self.session_id, &self.mic.input) {
+            Request::Call {
+                on: true,
+                voice_gain,
+            } => {
+                if let Some(lease) = &self.call.lease {
+                    if let Some(gain) = voice_gain {
+                        lease.set_voice_gain(gain);
+                    } else {
+                        self.send_call(self.call_status(), true)?;
+                    }
+                } else {
+                    match call::start(
+                        self.session_id,
+                        self.peer_name.clone(),
+                        voice_gain.unwrap_or(100),
+                        &self.mic.input,
+                    ) {
                         Ok(lease) => {
                             // 控制端的声音改放到本机的输出上：放开虚拟麦克风（别的会话能用了）
                             self.mic.lease = None;
@@ -1260,10 +1285,10 @@ impl Platform for Desktop {
                         }
                         Err(state) => return self.send_call((state, None), true),
                     }
+                    self.send_call(self.call_status(), true)?;
                 }
-                self.send_call(self.call_status(), true)?;
             }
-            Request::Call(false) => {
+            Request::Call { on: false, .. } => {
                 self.end_call()?;
                 self.send_call(self.call_status(), true)?;
             }
@@ -1399,8 +1424,8 @@ impl Platform for Desktop {
             }
             // 终端会话的请求由会话自己处理（见 airhand_link::host::terminal），到不了这里
             Request::Terminal(_) | Request::Application(_) => {}
-            // 通话中：声音交给通话（见 MicInput），虚拟麦克风不动；挂断之后还开着的话回到虚拟麦克风
-            Request::Mic(enabled) if self.call.lease.is_some() => self.mic.wanted = enabled,
+            // 通话期间声音走独立通话通道，不修改虚拟麦克风状态（避免挂断时误触发 USB 虚拟麦克风插拔和系统提示音）
+            Request::Mic(_) if self.call.lease.is_some() => {}
             Request::Mic(enabled) => {
                 self.mic.wanted = enabled;
                 if enabled && self.mic.lease.is_none() {
@@ -1583,7 +1608,11 @@ impl Platform for Desktop {
                     self.out.send(&notice(Notice::Awdl { active }))?;
                 }
             }
-            Tick::Call(status) => self.send_call(status, false)?,
+            Tick::Call(call::LeaseEvent::Status(status)) => self.send_call(status, false)?,
+            Tick::Call(call::LeaseEvent::HangUp) => {
+                self.end_call()?;
+                self.send_call(self.call_status(), true)?;
+            }
             // 本机不允许了：挂断。别的会话挂断了：能通话了
             Tick::CallCheck => {
                 if !call::allowed() {

@@ -196,7 +196,46 @@ fn build_menu(app: &AppHandle, st: &AppStatus) -> tauri::Result<Menu<Wry>> {
     if controllers > 0 {
         menu.append(&label(app, format!("● {}", controlled_by(st)))?)?;
     }
+    let active_call = if host_known(st) {
+        st.host.call.as_ref()
+    } else {
+        None
+    };
+    if let Some(call) = active_call {
+        let peer = if call.peer_name.is_empty() {
+            tr!("远程设备", "remote device")
+        } else {
+            call.peer_name.clone()
+        };
+        menu.append(&label(
+            app,
+            tr!("📞 正在与 {peer} 通话", "📞 In voice call with {peer}"),
+        )?)?;
+    }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+
+    if let Some(call) = active_call {
+        menu.append(&item(
+            app,
+            "show_call_window",
+            tr!("显示通话浮窗", "Show call window"),
+        )?)?;
+        menu.append(&item(
+            app,
+            "toggle_call_mic",
+            if call.mic_muted {
+                tr!("取消静音（本机麦克风）", "Unmute microphone")
+            } else {
+                tr!("静音（本机麦克风）", "Mute microphone")
+            },
+        )?)?;
+        menu.append(&item(
+            app,
+            "hang_up_call",
+            tr!("挂断语音通话", "Hang up voice call"),
+        )?)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
 
     if needs_attention(st) {
         menu.append(&item(

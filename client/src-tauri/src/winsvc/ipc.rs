@@ -134,6 +134,20 @@ pub enum ToAgent {
     SetVoiceCall {
         on: bool,
     },
+    /// 被控端主动挂断当前语音通话
+    HangUpCall,
+    /// 切换被控端语音通话闭麦状态
+    SetCallMicMuted {
+        muted: bool,
+    },
+    /// 被控端语音通话的音量与设备偏好：写进 config.toml，马上生效
+    SetCallPrefs {
+        prefs: crate::status::HostCallPrefs,
+    },
+    /// 控制端音频偏好：写进 config.toml
+    SetControllerAudio {
+        prefs: crate::config::ControllerAudioPrefs,
+    },
     SetViewOnly {
         on: bool,
     },
@@ -411,6 +425,23 @@ async fn handle(msg: ToAgent, agent: &Agent, hub: &StatusHub) -> Option<FromAgen
             let _ =
                 tokio::task::spawn_blocking(move || crate::host::set_voice_call(&hub, on)).await;
         }
+        ToAgent::HangUpCall => crate::host::call::hang_up(),
+        ToAgent::SetCallMicMuted { muted } => crate::host::call::set_mic_muted(muted),
+        ToAgent::SetCallPrefs { prefs } => {
+            let hub = hub.clone();
+            let _ =
+                tokio::task::spawn_blocking(move || crate::host::set_call_prefs(&hub, prefs)).await;
+        }
+        ToAgent::SetControllerAudio { prefs } => {
+            let r =
+                tokio::task::spawn_blocking(move || crate::config::save_controller_audio(&prefs))
+                    .await;
+            match r {
+                Ok(Ok(())) => debug!("controller audio prefs saved"),
+                Ok(Err(e)) => warn!("can't save controller audio prefs: {e:#}"),
+                Err(e) => warn!("can't save controller audio prefs: {e}"),
+            }
+        }
         ToAgent::ReadTerminal { number, offset } => {
             return Some(FromAgent::Terminal {
                 output: terminal::read(number, offset),
@@ -571,12 +602,13 @@ async fn run(
 ) {
     let name = pipe_name(my_session());
     let mut seen_running = false;
-    // 断开期间选的界面语言、外观、主题色、软件光标、更新的设置：连上之后先发，不然就没记进配置文件
+    // 断开期间选的界面语言、外观、主题色、软件光标、更新、音频偏好：连上之后先发，不然就没记进配置文件
     let mut lang = None;
     let mut theme = None;
     let mut look = None;
     let mut software_cursor = None;
     let mut update = None;
+    let mut controller_audio = None;
     loop {
         match open(&name) {
             Ok(pipe) => {
@@ -586,6 +618,7 @@ async fn run(
                     look.take(),
                     software_cursor.take(),
                     update.take(),
+                    controller_audio.take(),
                 ];
                 if let Err(e) =
                     talk(pipe, &hub, &mut rx, &mut reads, &mut seen_running, first).await
@@ -613,6 +646,7 @@ async fn run(
                 ToAgent::SetLook { .. } => look = Some(msg),
                 ToAgent::SetSoftwareCursor { .. } => software_cursor = Some(msg),
                 ToAgent::SetUpdate { .. } => update = Some(msg),
+                ToAgent::SetControllerAudio { .. } => controller_audio = Some(msg),
                 _ => {}
             }
         }
@@ -701,7 +735,7 @@ async fn talk(
     rx: &mut mpsc::UnboundedReceiver<ToAgent>,
     reads: &mut mpsc::Receiver<TerminalRead>,
     seen_running: &mut bool,
-    first: [Option<ToAgent>; 5],
+    first: [Option<ToAgent>; 6],
 ) -> Result<()> {
     let (r, mut w) = tokio::io::split(pipe);
     let mut lines = BufReader::new(r).lines();

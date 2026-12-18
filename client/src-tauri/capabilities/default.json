@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "控制台窗口的权限（无边框窗口：拖动、最小化、最大化、关闭由界面处理）",
-  "windows": ["main"],
+  "windows": ["main", "host-call"],
   "permissions": [
     "core:default",
     "core:window:allow-is-fullscreen",

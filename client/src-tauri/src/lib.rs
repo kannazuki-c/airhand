@@ -31,6 +31,7 @@ mod e2e;
 mod ephemeral;
 mod fullscreen;
 pub mod host;
+mod host_call_window;
 #[cfg(target_os = "macos")]
 mod login_item;
 mod pointer;
@@ -88,6 +89,12 @@ pub struct AppState {
     software_cursor: AtomicBool,
     /// 主题色和首页背景（见 [`set_look`]）：控制台关闭再打开时注入。`None`：没选过
     look: Mutex<(Option<String>, Option<String>)>,
+    /// 控制端的音频偏好（远程总音量、对方人声、设备选择）：控制台关闭再打开时注入
+    controller_audio: Mutex<config::ControllerAudioPrefs>,
+    /// 被控端独立通话浮窗：正在异步创建、是否置顶、临时数据目录
+    host_call_opening: AtomicBool,
+    host_call_pinned: AtomicBool,
+    host_call_dir: Mutex<Option<PathBuf>>,
 }
 
 #[cfg(windows)]
@@ -191,6 +198,36 @@ impl Hosting {
                 std::thread::spawn(move || host::set_voice_call(&hub, on));
             }
             Hosting::Service(link) => link.send(winsvc::ipc::ToAgent::SetVoiceCall { on }),
+        }
+    }
+
+    /// 被控端主动挂断当前语音通话
+    #[cfg(windows)]
+    fn hang_up_call(&self) {
+        match self {
+            Hosting::InProcess(_) => host::call::hang_up(),
+            Hosting::Service(link) => link.send(winsvc::ipc::ToAgent::HangUpCall),
+        }
+    }
+
+    /// 切换被控端语音通话闭麦
+    #[cfg(windows)]
+    fn set_call_mic_muted(&self, muted: bool) {
+        match self {
+            Hosting::InProcess(_) => host::call::set_mic_muted(muted),
+            Hosting::Service(link) => link.send(winsvc::ipc::ToAgent::SetCallMicMuted { muted }),
+        }
+    }
+
+    /// 设置被控端语音通话音量与设备偏好
+    #[cfg(windows)]
+    fn set_call_prefs(&self, hub: &StatusHub, prefs: status::HostCallPrefs) {
+        match self {
+            Hosting::InProcess(_) => {
+                let hub = hub.clone();
+                std::thread::spawn(move || host::set_call_prefs(&hub, prefs));
+            }
+            Hosting::Service(link) => link.send(winsvc::ipc::ToAgent::SetCallPrefs { prefs }),
         }
     }
 
@@ -307,6 +344,8 @@ fn show_console_window(app: &AppHandle) {
     let theme = *state.theme.lock().unwrap();
     let software_cursor = state.software_cursor.load(Ordering::Relaxed);
     let (accent, backdrop) = state.look.lock().unwrap().clone();
+    let audio_prefs = serde_json::to_string(&*state.controller_audio.lock().unwrap())
+        .unwrap_or_else(|_| "null".into());
     // Windows 上在主线程同步创建 WebView2 可能死锁，放到异步任务中创建
     tauri::async_runtime::spawn(async move {
         let handle = app.clone();
@@ -328,9 +367,9 @@ fn show_console_window(app: &AppHandle) {
         };
         let builder = builder
             .title(console_title())
-            // WebView 数据目录是临时的，建窗时注入当前语言、外观和软件光标偏好。
+            // WebView 数据目录是临时的，建窗时注入当前语言、外观、软件光标和音频偏好。
             .initialization_script(format!(
-                "window.__AIRHAND_LANG__ = {:?}; window.__AIRHAND_THEME__ = {:?}; window.__AIRHAND_SOFTWARE_CURSOR__ = {software_cursor}; window.__AIRHAND_ACCENT__ = {}; window.__AIRHAND_BACKDROP__ = {};",
+                "window.__AIRHAND_LANG__ = {:?}; window.__AIRHAND_THEME__ = {:?}; window.__AIRHAND_SOFTWARE_CURSOR__ = {software_cursor}; window.__AIRHAND_ACCENT__ = {}; window.__AIRHAND_BACKDROP__ = {}; window.__AIRHAND_AUDIO_PREFS__ = {audio_prefs};",
                 i18n::current().code(),
                 theme.code(),
                 js_string(accent.as_deref()),
@@ -393,6 +432,7 @@ fn apply_theme(app: &AppHandle, theme: theme::Theme) {
             let _ = w.set_background_color(Some(theme::background(dark)));
         }
     }
+    host_call_window::apply_theme(app, theme);
     #[cfg(windows)]
     if state.service_mode {
         if let Some(Hosting::Service(link)) = &state.services.lock().unwrap().host {
@@ -521,6 +561,18 @@ enum Action {
     SetVoiceCall {
         on: bool,
     },
+    /// 被控端挂断当前语音通话（Windows）
+    HangUpCall,
+    /// 切换被控端语音通话闭麦（Windows）
+    SetCallMicMuted {
+        muted: bool,
+    },
+    /// 设置被控端语音通话音量与设备偏好（Windows）
+    SetCallPrefs {
+        prefs: status::HostCallPrefs,
+    },
+    /// 唤出或恢复被控端通话浮窗
+    ShowCallWindow,
     SetViewOnly {
         on: bool,
     },
@@ -646,6 +698,35 @@ fn do_action(app: &AppHandle, action: Action) {
         }
         #[cfg(not(windows))]
         Action::SetVoiceCall { .. } => {}
+        #[cfg(windows)]
+        Action::HangUpCall => {
+            if let Some(h) = &state.services.lock().unwrap().host {
+                h.hang_up_call();
+            }
+        }
+        #[cfg(not(windows))]
+        Action::HangUpCall => {}
+        #[cfg(windows)]
+        Action::SetCallMicMuted { muted } => {
+            if let Some(h) = &state.services.lock().unwrap().host {
+                h.set_call_mic_muted(muted);
+            }
+        }
+        #[cfg(not(windows))]
+        Action::SetCallMicMuted { .. } => {}
+        #[cfg(windows)]
+        Action::SetCallPrefs { prefs } => {
+            if let Some(h) = &state.services.lock().unwrap().host {
+                h.set_call_prefs(&state.hub, prefs);
+            }
+        }
+        #[cfg(not(windows))]
+        Action::SetCallPrefs { .. } => {}
+        Action::ShowCallWindow => {
+            if state.hub.borrow().host.call.is_some() {
+                host_call_window::open(app);
+            }
+        }
         #[cfg(target_os = "linux")]
         Action::SetWaylandMode { mode } => {
             if state.services.lock().unwrap().host.is_some() && host::wayland::active() {
@@ -820,6 +901,19 @@ pub(crate) fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "kick_all" => do_action(app, Action::KickAll),
+        "show_call_window" => do_action(app, Action::ShowCallWindow),
+        "toggle_call_mic" => {
+            let muted = app
+                .state::<AppState>()
+                .hub
+                .borrow()
+                .host
+                .call
+                .as_ref()
+                .is_some_and(|c| c.mic_muted);
+            do_action(app, Action::SetCallMicMuted { muted: !muted });
+        }
+        "hang_up_call" => do_action(app, Action::HangUpCall),
         "update_install" => {
             if let Some(u) = app.state::<AppState>().updater.get() {
                 u.install();
@@ -1139,6 +1233,74 @@ async fn audio_apps() -> Vec<String> {
     Vec::new()
 }
 
+/// 枚举本机可用的音频录制与播放设备（Windows，自动过滤 Airhand 虚拟麦克风；非 Windows 返回空列表）
+#[cfg(windows)]
+#[tauri::command]
+async fn host_audio_devices() -> host::audio::wasapi::AudioDevices {
+    tauri::async_runtime::spawn_blocking(host::audio::wasapi::list_audio_devices)
+        .await
+        .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+#[derive(serde::Serialize, Default)]
+struct EmptyAudioDevices {
+    inputs: Vec<()>,
+    outputs: Vec<()>,
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+async fn host_audio_devices() -> EmptyAudioDevices {
+    EmptyAudioDevices::default()
+}
+
+/// 保存控制端的音频偏好（远程总音量、对方人声、麦克风与播放设备）
+#[tauri::command]
+async fn save_audio_prefs(
+    state: tauri::State<'_, AppState>,
+    prefs: config::ControllerAudioPrefs,
+) -> Result<(), Problem> {
+    let prefs = prefs.sanitized();
+    *state.controller_audio.lock().unwrap() = prefs.clone();
+    #[cfg(windows)]
+    if state.service_mode {
+        if let Some(Hosting::Service(link)) = &state.services.lock().unwrap().host {
+            link.send(winsvc::ipc::ToAgent::SetControllerAudio { prefs });
+            return Ok(());
+        }
+        return Err(Problem::failed(
+            "the Airhand service isn't reachable from this session",
+        ));
+    }
+    tauri::async_runtime::spawn_blocking(move || config::save_controller_audio(&prefs))
+        .await
+        .map_err(Problem::failed)?
+        .map_err(|e| Problem::failed(format!("{e:#}")))
+}
+
+#[tauri::command]
+fn host_call_set_pin(app: AppHandle, pinned: bool) {
+    host_call_window::set_pin(&app, pinned);
+}
+
+#[tauri::command]
+fn host_call_minimize(app: AppHandle) {
+    host_call_window::minimize(&app);
+}
+
+#[tauri::command]
+fn host_call_resize(app: AppHandle, height: f64) {
+    host_call_window::resize(&app, height);
+}
+
+#[tauri::command]
+fn host_call_show(app: AppHandle) {
+    if app.state::<AppState>().hub.borrow().host.call.is_some() {
+        host_call_window::open(&app);
+    }
+}
+
 /// 读取本机剪贴板文本（用于"粘贴到远端"）
 #[tauri::command]
 fn clipboard_text() -> Result<String, Problem> {
@@ -1349,6 +1511,10 @@ pub fn run() {
                 config::settings().accent.clone(),
                 config::settings().backdrop.clone(),
             )),
+            controller_audio: Mutex::new(config::settings().controller_audio.clone()),
+            host_call_opening: AtomicBool::new(false),
+            host_call_pinned: AtomicBool::new(true),
+            host_call_dir: Mutex::new(None),
         })
         // 控制台的麦克风（把本机的麦克风发给对方，见 client/src/lib/mic.ts）：用户在连接里打开了才会用到，
         // 直接允许，不再弹 WebView 自己的询问（控制台的数据目录是临时的，不然每次打开控制台都要问一遍）
@@ -1362,7 +1528,13 @@ pub fn run() {
             set_theme,
             set_look,
             set_software_cursor,
+            save_audio_prefs,
             audio_apps,
+            host_audio_devices,
+            host_call_set_pin,
+            host_call_minimize,
+            host_call_resize,
+            host_call_show,
             host_state,
             read_terminal,
             virtual_display_gpus,
@@ -1445,19 +1617,30 @@ pub fn run() {
                 login_item_startup(hub.clone());
             }
 
-            // 状态（或界面语言）变化 → 刷新托盘 / 通知主窗口
+            // 状态（或界面语言）变化 → 刷新托盘 / 通知主窗口和被控端通话浮窗
             let mut rx = hub.subscribe();
             tauri::async_runtime::spawn(async move {
                 let mut lang = None;
                 let mut update = None;
                 let mut host = None;
+                let mut call_session: Option<u64> = None;
                 loop {
                     let st = rx.borrow_and_update().clone();
                     tray::refresh(&handle, &st);
-                    // 主窗口的"本机"：只在变了的时候发（主窗口打开时自己取一次，见 host_state）
+                    // 主窗口与被控端通话浮窗的"本机"状态：只在变了的时候发
                     let view = host_view(&handle.state::<AppState>());
+                    let next_call = view.call.as_ref().map(|c| c.session_id);
+                    if next_call != call_session {
+                        if next_call.is_some() {
+                            host_call_window::open(&handle);
+                        } else {
+                            host_call_window::close(&handle);
+                        }
+                        call_session = next_call;
+                    }
                     if host.as_ref() != Some(&view) {
                         let _ = handle.emit_to(CONSOLE, "host-changed", &view);
+                        let _ = handle.emit_to(host_call_window::WINDOW, "host-changed", &view);
                         host = Some(view);
                     }
                     let cur = i18n::current();
@@ -1465,7 +1648,11 @@ pub fn run() {
                         if let Some(w) = handle.get_webview_window(CONSOLE) {
                             let _ = w.set_title(&console_title());
                         }
+                        if let Some(w) = handle.get_webview_window(host_call_window::WINDOW) {
+                            let _ = w.set_title(&host_call_window::title());
+                        }
                         let _ = handle.emit_to(CONSOLE, "lang-changed", cur);
+                        let _ = handle.emit_to(host_call_window::WINDOW, "lang-changed", cur);
                     }
                     if update.as_ref() != Some(&st.update) {
                         let _ = handle.emit_to(CONSOLE, "update-changed", &st.update);
@@ -1479,8 +1666,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == CONSOLE && matches!(event, WindowEvent::Destroyed) {
-                on_console_destroyed(window.app_handle());
+            if matches!(event, WindowEvent::Destroyed) {
+                if window.label() == CONSOLE {
+                    on_console_destroyed(window.app_handle());
+                } else if window.label() == host_call_window::WINDOW {
+                    host_call_window::on_destroyed(window.app_handle());
+                }
             }
         })
         .build(tauri::generate_context!())

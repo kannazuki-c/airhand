@@ -81,6 +81,57 @@ pub struct HostStatus {
     /// 设置里不显示这一项
     #[serde(default)]
     pub voice_call: Option<bool>,
+    /// Windows：当前正在进行的语音通话状态（被控端浮窗和主窗口"本机"卡片显示）
+    #[serde(default)]
+    pub call: Option<HostCall>,
+    /// Windows：被控端语音通话的音量与设备偏好（设置 → 本机和浮窗里修改）
+    #[serde(default)]
+    pub call_prefs: Option<HostCallPrefs>,
+}
+
+/// 正在进行的语音通话（被控端视角）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCall {
+    pub session_id: u64,
+    pub peer_name: String,
+    /// 接通时刻的 UNIX 毫秒时间戳
+    pub started_at_ms: u64,
+    #[serde(default)]
+    pub mic_muted: bool,
+    #[serde(default)]
+    pub mic_error: Option<String>,
+    #[serde(default)]
+    pub speaker_error: Option<String>,
+}
+
+/// 被控端语音通话的播放音量与设备偏好
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCallPrefs {
+    /// 被控端听到的控制端说话音量（百分比 0–200，默认 100）
+    #[serde(default = "default_volume")]
+    pub speaker_volume: u8,
+    /// 选定的录音设备 WASAPI ID；`None` 表示跟随系统默认
+    #[serde(default)]
+    pub mic_device: Option<String>,
+    /// 选定的播放设备 WASAPI ID；`None` 表示跟随系统默认
+    #[serde(default)]
+    pub speaker_device: Option<String>,
+}
+
+fn default_volume() -> u8 {
+    100
+}
+
+impl Default for HostCallPrefs {
+    fn default() -> Self {
+        Self {
+            speaker_volume: 100,
+            mic_device: None,
+            speaker_device: None,
+        }
+    }
 }
 
 /// 远程声音里不包括哪个程序
@@ -125,6 +176,8 @@ impl Default for HostStatus {
             privacy_settings: None,
             audio_exclude: None,
             voice_call: None,
+            call: None,
+            call_prefs: None,
         }
     }
 }
@@ -202,6 +255,8 @@ pub struct HostView {
     pub privacy_settings: Option<PrivacySettings>,
     pub audio_exclude: Option<AudioExclude>,
     pub voice_call: Option<bool>,
+    pub call: Option<HostCall>,
+    pub call_prefs: Option<HostCallPrefs>,
     pub prevent_sleep: Option<bool>,
     /// macOS：远程控制时暂停隔空投送
     pub pause_awdl: Option<AwdlView>,
@@ -312,6 +367,8 @@ impl HostView {
             privacy_settings: h.privacy_settings,
             audio_exclude: h.audio_exclude.clone(),
             voice_call: h.voice_call,
+            call: h.call.clone(),
+            call_prefs: h.call_prefs.clone(),
             prevent_sleep: h.prevent_sleep,
             pause_awdl: awdl(),
             permissions: permissions(hosting),

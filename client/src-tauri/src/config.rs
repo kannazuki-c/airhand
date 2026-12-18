@@ -163,6 +163,55 @@ impl PrivacyPolicy {
     }
 }
 
+/// 控制端的音频偏好（远程总音量、通话对方人声音量、麦克风与播放设备）。
+/// 桌面控制台用临时目录，关窗 localStorage 会清掉，因此存进 config.toml。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ControllerAudioPrefs {
+    /// 控制端听到的远程总音量（百分比 0–200，默认 100）
+    #[serde(default = "default_audio_pct")]
+    pub volume: u8,
+    /// 通话时对方人声的混音增益（百分比 0–200，默认 100）
+    #[serde(default = "default_audio_pct")]
+    pub call_voice_volume: u8,
+    /// 控制端麦克风设备 ID（WebView enumerateDevices 的 deviceId）；None 表示跟随系统默认
+    #[serde(default)]
+    pub mic_device: Option<String>,
+    /// 控制端播放设备 ID（setSinkId 的 deviceId）；None 表示跟随系统默认
+    #[serde(default)]
+    pub speaker_device: Option<String>,
+}
+
+fn default_audio_pct() -> u8 {
+    100
+}
+
+impl Default for ControllerAudioPrefs {
+    fn default() -> Self {
+        Self {
+            volume: 100,
+            call_voice_volume: 100,
+            mic_device: None,
+            speaker_device: None,
+        }
+    }
+}
+
+impl ControllerAudioPrefs {
+    pub fn sanitized(mut self) -> Self {
+        self.volume = self.volume.min(200);
+        self.call_voice_volume = self.call_voice_volume.min(200);
+        self.mic_device = clean_device_id(self.mic_device);
+        self.speaker_device = clean_device_id(self.speaker_device);
+        self
+    }
+}
+
+pub fn clean_device_id(id: Option<String>) -> Option<String> {
+    id.map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 512 && !s.chars().any(char::is_control))
+}
+
 /// 进程启动时读到的配置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -205,6 +254,11 @@ pub struct Settings {
     /// 模板里没有它：在设置 → 本机里切换时写入（[`save_voice_call`]，马上生效）
     #[cfg(windows)]
     pub voice_call: bool,
+    /// 被控端语音通话的音量与设备偏好（`voice_call_speaker_volume`、`voice_call_mic_device`、`voice_call_speaker_device`）
+    #[cfg(windows)]
+    pub voice_call_prefs: crate::status::HostCallPrefs,
+    /// 控制端音频偏好（`ctrl_audio_volume`、`ctrl_call_voice_volume`、`ctrl_mic_device`、`ctrl_speaker_device`）
+    pub controller_audio: ControllerAudioPrefs,
     /// 远程控制结束后锁屏（`lock_on_end`，被控端，见 `host::ending`）。模板里没有它：在设置 → 本机里切换时写入
     /// （[`save_lock_on_end`]，马上生效，不用重新启动）
     pub lock_on_end: bool,
@@ -264,6 +318,9 @@ impl Default for Settings {
             audio_exclude: None,
             #[cfg(windows)]
             voice_call: false,
+            #[cfg(windows)]
+            voice_call_prefs: crate::status::HostCallPrefs::default(),
+            controller_audio: ControllerAudioPrefs::default(),
             lock_on_end: false,
             remote_terminal: true,
             host_view_only: false,
@@ -421,6 +478,38 @@ fn parse(text: &str) -> Result<Settings> {
     #[cfg(windows)]
     if let Some(v) = doc.get("voice_call").and_then(|v| v.as_bool()) {
         s.voice_call = v;
+    }
+    #[cfg(windows)]
+    {
+        if let Some(v) = doc
+            .get("voice_call_speaker_volume")
+            .and_then(Item::as_integer)
+            && (0..=200).contains(&v)
+        {
+            s.voice_call_prefs.speaker_volume = v as u8;
+        }
+        if let Some(v) = doc.get("voice_call_mic_device").and_then(Item::as_str) {
+            s.voice_call_prefs.mic_device = clean_device_id(Some(v.to_string()));
+        }
+        if let Some(v) = doc.get("voice_call_speaker_device").and_then(Item::as_str) {
+            s.voice_call_prefs.speaker_device = clean_device_id(Some(v.to_string()));
+        }
+    }
+    if let Some(v) = doc.get("ctrl_audio_volume").and_then(Item::as_integer)
+        && (0..=200).contains(&v)
+    {
+        s.controller_audio.volume = v as u8;
+    }
+    if let Some(v) = doc.get("ctrl_call_voice_volume").and_then(Item::as_integer)
+        && (0..=200).contains(&v)
+    {
+        s.controller_audio.call_voice_volume = v as u8;
+    }
+    if let Some(v) = doc.get("ctrl_mic_device").and_then(Item::as_str) {
+        s.controller_audio.mic_device = clean_device_id(Some(v.to_string()));
+    }
+    if let Some(v) = doc.get("ctrl_speaker_device").and_then(Item::as_str) {
+        s.controller_audio.speaker_device = clean_device_id(Some(v.to_string()));
     }
     if let Some(v) = doc.get("lock_on_end").and_then(|v| v.as_bool()) {
         s.lock_on_end = v;
@@ -1022,6 +1111,57 @@ fn regenerate(before: Option<&str>) -> Result<DocumentMut> {
     if let Some(on) = old.get("voice_call").and_then(Item::as_bool) {
         put_voice_call(&mut doc, on);
     }
+    #[cfg(windows)]
+    {
+        let mut hp = crate::status::HostCallPrefs::default();
+        let mut has = false;
+        if let Some(v) = old
+            .get("voice_call_speaker_volume")
+            .and_then(Item::as_integer)
+            && (0..=200).contains(&v)
+        {
+            hp.speaker_volume = v as u8;
+            has = true;
+        }
+        if let Some(v) = old.get("voice_call_mic_device").and_then(Item::as_str) {
+            hp.mic_device = clean_device_id(Some(v.to_string()));
+            has = true;
+        }
+        if let Some(v) = old.get("voice_call_speaker_device").and_then(Item::as_str) {
+            hp.speaker_device = clean_device_id(Some(v.to_string()));
+            has = true;
+        }
+        if has {
+            put_voice_call_prefs(&mut doc, &hp);
+        }
+    }
+    {
+        let mut cp = ControllerAudioPrefs::default();
+        let mut has = false;
+        if let Some(v) = old.get("ctrl_audio_volume").and_then(Item::as_integer)
+            && (0..=200).contains(&v)
+        {
+            cp.volume = v as u8;
+            has = true;
+        }
+        if let Some(v) = old.get("ctrl_call_voice_volume").and_then(Item::as_integer)
+            && (0..=200).contains(&v)
+        {
+            cp.call_voice_volume = v as u8;
+            has = true;
+        }
+        if let Some(v) = old.get("ctrl_mic_device").and_then(Item::as_str) {
+            cp.mic_device = clean_device_id(Some(v.to_string()));
+            has = true;
+        }
+        if let Some(v) = old.get("ctrl_speaker_device").and_then(Item::as_str) {
+            cp.speaker_device = clean_device_id(Some(v.to_string()));
+            has = true;
+        }
+        if has {
+            put_controller_audio(&mut doc, &cp);
+        }
+    }
     if let Some(on) = old.get("prevent_sleep").and_then(Item::as_bool) {
         put_prevent_sleep(&mut doc, on);
     }
@@ -1462,6 +1602,117 @@ fn put_voice_call(doc: &mut DocumentMut, on: bool) {
             "# Allow voice calls: the controller can talk with this computer inside the remote session; during a call this computer's microphone is recorded and sent only to that controller. Saved when you switch it in Settings → This device\n"
         )
     });
+}
+
+/// 保存被控端语音通话的音量与设备偏好（设置 → 本机或通话浮窗里修改）
+#[cfg(windows)]
+pub fn save_voice_call_prefs(prefs: &crate::status::HostCallPrefs) -> Result<()> {
+    let prefs = crate::status::HostCallPrefs {
+        speaker_volume: prefs.speaker_volume.min(200),
+        mic_device: clean_device_id(prefs.mic_device.clone()),
+        speaker_device: clean_device_id(prefs.speaker_device.clone()),
+    };
+    edit(|doc| {
+        put_voice_call_prefs(doc, &prefs);
+        Ok(())
+    })
+}
+
+#[cfg(windows)]
+fn put_voice_call_prefs(doc: &mut DocumentMut, prefs: &crate::status::HostCallPrefs) {
+    if prefs.speaker_volume == 100 {
+        remove_setting(doc, "voice_call_speaker_volume");
+    } else {
+        put_setting(
+            doc,
+            "voice_call_speaker_volume",
+            toml_edit::value(i64::from(prefs.speaker_volume)),
+            || {
+                tr!(
+                    "# 语音通话时本机听到的对方音量（百分比 0–200）\n",
+                    "# Voice call playback volume on this computer (0–200%)\n"
+                )
+            },
+        );
+    }
+    match prefs.mic_device.as_deref() {
+        None => remove_setting(doc, "voice_call_mic_device"),
+        Some(id) => put_setting(doc, "voice_call_mic_device", toml_edit::value(id), || {
+            tr!(
+                "# 语音通话时本机使用的麦克风设备 ID（留空则跟随系统默认）\n",
+                "# Microphone device ID for voice calls on this computer (empty = system default)\n"
+            )
+        }),
+    }
+    match prefs.speaker_device.as_deref() {
+        None => remove_setting(doc, "voice_call_speaker_device"),
+        Some(id) => put_setting(doc, "voice_call_speaker_device", toml_edit::value(id), || {
+            tr!(
+                "# 语音通话时本机使用的播放设备 ID（留空则跟随系统默认）\n",
+                "# Playback device ID for voice calls on this computer (empty = system default)\n"
+            )
+        }),
+    }
+}
+
+/// 保存控制端的音频偏好（远程总音量、对方人声音量、麦克风与播放设备）
+pub fn save_controller_audio(prefs: &ControllerAudioPrefs) -> Result<()> {
+    let prefs = prefs.clone().sanitized();
+    edit(|doc| {
+        put_controller_audio(doc, &prefs);
+        Ok(())
+    })
+}
+
+fn put_controller_audio(doc: &mut DocumentMut, prefs: &ControllerAudioPrefs) {
+    if prefs.volume == 100 {
+        remove_setting(doc, "ctrl_audio_volume");
+    } else {
+        put_setting(
+            doc,
+            "ctrl_audio_volume",
+            toml_edit::value(i64::from(prefs.volume)),
+            || {
+                tr!(
+                    "# 控制端远程声音总音量（百分比 0–200）\n",
+                    "# Controller remote audio master volume (0–200%)\n"
+                )
+            },
+        );
+    }
+    if prefs.call_voice_volume == 100 {
+        remove_setting(doc, "ctrl_call_voice_volume");
+    } else {
+        put_setting(
+            doc,
+            "ctrl_call_voice_volume",
+            toml_edit::value(i64::from(prefs.call_voice_volume)),
+            || {
+                tr!(
+                    "# 语音通话时对方人声音量（百分比 0–200）\n",
+                    "# Remote peer voice volume during a call (0–200%)\n"
+                )
+            },
+        );
+    }
+    match prefs.mic_device.as_deref() {
+        None => remove_setting(doc, "ctrl_mic_device"),
+        Some(id) => put_setting(doc, "ctrl_mic_device", toml_edit::value(id), || {
+            tr!(
+                "# 控制端使用的麦克风设备 ID（留空则跟随系统默认）\n",
+                "# Controller microphone device ID (empty = system default)\n"
+            )
+        }),
+    }
+    match prefs.speaker_device.as_deref() {
+        None => remove_setting(doc, "ctrl_speaker_device"),
+        Some(id) => put_setting(doc, "ctrl_speaker_device", toml_edit::value(id), || {
+            tr!(
+                "# 控制端使用的播放设备 ID（留空则跟随系统默认）\n",
+                "# Controller playback device ID (empty = system default)\n"
+            )
+        }),
+    }
 }
 
 /// 同一次写入更新权限和自动开启，改防窥方式不经过这里。
@@ -2329,6 +2580,42 @@ mod tests {
         let text = again.to_string();
         assert_eq!(text.matches("voice_call = ").count(), 1);
         assert!(!parse(&text).unwrap().voice_call);
+    }
+
+    #[test]
+    fn audio_prefs_survive_regeneration_and_reset_defaults() {
+        let mut doc = regenerate(None).unwrap();
+        let def = parse(&doc.to_string()).unwrap();
+        assert_eq!(def.controller_audio, ControllerAudioPrefs::default());
+        let custom = ControllerAudioPrefs {
+            volume: 135,
+            call_voice_volume: 160,
+            mic_device: Some("mic-1".into()),
+            speaker_device: Some("spk-2".into()),
+        };
+        put_controller_audio(&mut doc, &custom);
+        let again = regenerate(Some(&doc.to_string())).unwrap();
+        assert_eq!(parse(&again.to_string()).unwrap().controller_audio, custom);
+        let mut again = again;
+        put_controller_audio(&mut again, &ControllerAudioPrefs::default());
+        assert!(!again.to_string().contains("ctrl_audio_volume"));
+        assert!(!again.to_string().contains("ctrl_mic_device"));
+
+        #[cfg(windows)]
+        {
+            let hp = crate::status::HostCallPrefs {
+                speaker_volume: 145,
+                mic_device: Some("{0.0.1.00000000}.{mic}".into()),
+                speaker_device: Some("{0.0.0.00000000}.{spk}".into()),
+            };
+            put_voice_call_prefs(&mut doc, &hp);
+            let again = regenerate(Some(&doc.to_string())).unwrap();
+            assert_eq!(parse(&again.to_string()).unwrap().voice_call_prefs, hp);
+            let mut again = again;
+            put_voice_call_prefs(&mut again, &crate::status::HostCallPrefs::default());
+            assert!(!again.to_string().contains("voice_call_speaker_volume"));
+            assert!(!again.to_string().contains("voice_call_mic_device"));
+        }
     }
 
     #[cfg(windows)]

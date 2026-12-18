@@ -50,8 +50,8 @@ const PRIOR: f64 = 1e-2;
 const SEARCH_WINDOW: usize = AUDIO_SAMPLE_RATE as usize / 2;
 /// 留着最近这么多环回（减之前的）
 const HISTORY: usize = SEARCH_WINDOW;
-/// 在粗估前后这么远（300 ms）里找
-pub const SEARCH_RANGE: usize = AUDIO_SAMPLE_RATE as usize * 3 / 10;
+/// 在粗估前后这么远（400 ms）里找：涵盖常见 USB / 无线耳机更大的播放缓冲延迟
+pub const SEARCH_RANGE: usize = AUDIO_SAMPLE_RATE as usize * 2 / 5;
 /// 找大概的时候先抽取：8 倍（6 kHz，说话的声音大部分都在）
 const DECIMATE: usize = 8;
 /// 在原采样率上前后这么多个采样里找准
@@ -257,6 +257,10 @@ pub struct Canceller {
     history: VecDeque<[f32; 2]>,
     /// 上次找对齐之后参考有声音的采样数
     active: usize,
+    /// 连续找不到对齐峰的次数：避免旧缓存 offset 偏出搜索窗口后永久失锁
+    misses: u32,
+    /// 本次运行是否因失锁清掉了旧 offset（通知外层同步清空全局缓存）
+    cleared_offset: bool,
     scratch: Vec<f32>,
 }
 
@@ -275,6 +279,8 @@ impl Canceller {
             filters: [Filter::default(), Filter::default()],
             history: VecDeque::with_capacity(HISTORY + 4800),
             active: 0,
+            misses: 0,
+            cleared_offset: false,
             scratch: Vec::new(),
         }
     }
@@ -282,6 +288,11 @@ impl Canceller {
     /// 找到的设备固定延迟（下一次通话接着用）
     pub fn offset(&self) -> Option<f64> {
         self.offset.filter(|_| self.verified)
+    }
+
+    /// 如果刚才因为失锁清掉了旧的 offset 缓存，返回一次 true 让外层清掉全局缓存
+    pub fn take_cleared_offset(&mut self) -> bool {
+        std::mem::take(&mut self.cleared_offset)
     }
 
     /// 现在对齐了没有（确认过）
@@ -472,9 +483,22 @@ impl Canceller {
             return;
         }
         let Some(rough) = coarse_peak(&x, &r) else {
-            debug!(center, "echo: no alignment found");
+            self.misses = self.misses.saturating_add(1);
+            debug!(center, misses = self.misses, "echo: no alignment found");
+            // 带着旧 offset 搜不到（例如换过设备或延迟跳变偏出了搜索窗口）：
+            // 立即放弃旧 offset 和未验证的 lag，退回以时间戳原值（offset=0）盲搜，避免永久失效
+            if self.offset.is_some() && (!self.verified || self.misses >= 2) {
+                debug!("echo: discarding stale offset and retrying blind search");
+                self.offset = None;
+                self.lag = None;
+                self.verified = false;
+                self.misses = 0;
+                self.cleared_offset = true;
+                self.reset_filters();
+            }
             return;
         };
+        self.misses = 0;
         let rough = center + s - rough as i64;
         // 原采样率上找准：用窗口的后一段
         let (mut best, mut best_v) = (rough, f64::MIN);

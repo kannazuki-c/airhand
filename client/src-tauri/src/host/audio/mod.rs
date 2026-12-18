@@ -481,8 +481,12 @@ fn capture_loop(shared: Arc<Shared>) {
             if let Err(e) = packetizer.push(&pcm, captured, &mut emit) {
                 warn!("Opus encoding failed: {e:#}");
             }
-            if let Some(c) = &mut call {
-                c.push(&pcm, captured, &shared);
+            if let Some(call_mix) = &mut call {
+                #[cfg(windows)]
+                let loopback_id = Some(c.device_id());
+                #[cfg(not(windows))]
+                let loopback_id: Option<&str> = None;
+                call_mix.push(&pcm, captured, &shared, loopback_id);
             }
         } else if last_data.elapsed() > IDLE_FLUSH
             && let Some(c) = &mut call
@@ -543,8 +547,15 @@ impl CallMix {
         })
     }
 
-    /// 一块环回采集到的声音（`captured`：第一帧的采集时间，没有时按"刚刚采集完"估算）
-    fn push(&mut self, pcm: &[f32], captured: Option<Instant>, shared: &Shared) {
+    /// 一块环回采集到的声音（`captured`：第一帧的采集时间，没有时按"刚刚采集完"估算）。
+    /// `loopback_device`：当前系统环回采集的输出设备 ID，与通话播放设备相同时才跑回声抵消
+    fn push(
+        &mut self,
+        pcm: &[f32],
+        captured: Option<Instant>,
+        shared: &Shared,
+        loopback_device: Option<&str>,
+    ) {
         let frames = pcm.len() / CHANNELS;
         let at = captured.unwrap_or_else(|| {
             let now = Instant::now();
@@ -552,10 +563,16 @@ impl CallMix {
         });
         self.pcm.clear();
         self.pcm.extend_from_slice(pcm);
-        self.canceller
-            .process(&self.tap.reference, &mut self.pcm, at);
-        if let Some(offset) = self.canceller.offset() {
-            super::call::remember_echo_offset(offset);
+        let same_output = loopback_device.is_none_or(|id| self.tap.matches_speaker_device(id));
+        if same_output {
+            self.canceller
+                .process(&self.tap.reference, &mut self.pcm, at);
+            if self.canceller.take_cleared_offset() {
+                super::call::clear_echo_offset();
+            }
+            if let Some(offset) = self.canceller.offset() {
+                super::call::remember_echo_offset(offset);
+            }
         }
         self.mix(frames, at, shared);
     }
@@ -586,9 +603,15 @@ impl CallMix {
     }
 
     fn mix(&mut self, frames: usize, at: Instant, shared: &Shared) {
+        // 即使被控端闭麦也消费缓冲，避免取消闭麦时放出积压的旧声音
         self.tap.mic.pull(frames, &mut self.mic);
-        for (o, m) in self.pcm.iter_mut().zip(&self.mic) {
-            *o = (*o + *m).clamp(-1.0, 1.0);
+        if !super::call::mic_muted() {
+            let gain = self.tap.voice_gain.load(Ordering::Relaxed) as f32 / 100.0;
+            if gain > 0.0 {
+                for (o, m) in self.pcm.iter_mut().zip(&self.mic) {
+                    *o = (*o + *m * gain).clamp(-1.0, 1.0);
+                }
+            }
         }
         let Self {
             packetizer,

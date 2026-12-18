@@ -166,6 +166,20 @@ pub(crate) fn set_voice_call(hub: &StatusHub, on: bool) {
     hub.send_modify(|s| s.host.voice_call = Some(on));
 }
 
+/// 被控端语音通话的音量与设备偏好（见 [`call`]）：写进 config.toml，马上生效（通话中立刻热切换）
+#[cfg(windows)]
+pub(crate) fn set_call_prefs(hub: &StatusHub, prefs: crate::status::HostCallPrefs) {
+    match config::save_voice_call_prefs(&prefs) {
+        Ok(()) => {
+            call::apply_prefs(prefs);
+            info!("voice call preferences saved");
+        }
+        Err(e) => warn!("can't save voice call preferences: {e:#}"),
+    }
+    let cur = call::prefs();
+    hub.send_modify(|s| s.host.call_prefs = Some(cur));
+}
+
 /// 同时控制桌面的会话共用键鼠。只在创建新的一套时读取，不在改设置时插拔设备。
 #[cfg(windows)]
 static USB_KEYBOARD_MOUSE: std::sync::LazyLock<Mutex<bool>> =
@@ -273,6 +287,8 @@ impl HostService {
         #[cfg(not(windows))]
         let audio_exclude = None;
         let voice_call = call::supported().then(call::allowed);
+        let call_prefs = call::supported().then(call::prefs);
+        let call_ui = call::current_ui();
         #[cfg(any(windows, target_os = "macos"))]
         let privacy_settings = Some(virtual_display::settings::current());
         #[cfg(not(any(windows, target_os = "macos")))]
@@ -285,7 +301,9 @@ impl HostService {
                 || s.host.virtual_display_gpu != virtual_display_gpu
                 || s.host.privacy_settings != privacy_settings
                 || s.host.audio_exclude != audio_exclude
-                || s.host.voice_call != voice_call;
+                || s.host.voice_call != voice_call
+                || s.host.call_prefs != call_prefs
+                || s.host.call != call_ui;
             s.host.lock_on_end = lock_on_end;
             s.host.prevent_sleep = prevent_sleep;
             s.host.remote_terminal = remote_terminal;
@@ -294,6 +312,8 @@ impl HostService {
             s.host.privacy_settings = privacy_settings;
             s.host.audio_exclude = audio_exclude;
             s.host.voice_call = voice_call;
+            s.host.call_prefs = call_prefs;
+            s.host.call = call_ui;
             changed
         });
         let gate = DesktopGate::load(hub.clone());
@@ -347,6 +367,7 @@ async fn run(
     let mut links = config::watch_link();
     let host_terms = terminal::host();
     let mut terminals = host_terms.subscribe();
+    let mut call_ui = call::ui_changes();
     loop {
         let link = links.borrow_and_update().clone();
         {
@@ -380,6 +401,16 @@ async fn run(
                                 return false;
                             }
                             s.host.terminals = list;
+                            true
+                        });
+                    }
+                    Ok(()) = call_ui.changed() => {
+                        let ui = call_ui.borrow_and_update().clone();
+                        events.hub.send_if_modified(|s| {
+                            if s.host.call == ui {
+                                return false;
+                            }
+                            s.host.call = ui;
                             true
                         });
                     }
